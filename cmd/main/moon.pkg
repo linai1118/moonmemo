@@ -1,0 +1,5 @@
+// import {
+//   "linai1118/moonmemo" @lib,
+// }
+
+pkgtype(kind: "executable")
