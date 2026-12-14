@@ -23,8 +23,11 @@ fn main {
   let today = 0
   let stats0 = deck.stats(today)
   println(
-    "今日待复习：" + stats0.due.to_string() + " 张，已掌握：" +
-    stats0.mastered.to_string() + " 张",
+    "今日待复习：" +
+    stats0.due.to_string() +
+    " 张，已掌握：" +
+    stats0.mastered.to_string() +
+    " 张",
   )
   // 模拟抽卡：抽一张到期卡片，自评 2 分（没记住）
   match deck.draw(today, 7) {
@@ -33,8 +36,11 @@ fn main {
       println("[答案] " + card.answer)
       card.review(2, today)
       println(
-        "[自评 2 分] 已加入错题本，下次复习：第 " + card.due_day.to_string() +
-        " 天，间隔 " + card.interval.to_string() + " 天",
+        "[自评 2 分] 已加入错题本，下次复习：第 " +
+        card.due_day.to_string() +
+        " 天，间隔 " +
+        card.interval.to_string() +
+        " 天",
       )
     }
     None => println("今天没有到期的卡片。")
@@ -46,17 +52,27 @@ fn main {
     if card.last_grade < 0 && i < grades.length() {
       card.review(grades[i], today)
       println(
-        "[复习] " + card.question + " -> 自评 " + grades[i].to_string() +
-        " 分，下次复习：第 " + card.due_day.to_string() + " 天",
+        "[复习] " +
+        card.question +
+        " -> 自评 " +
+        grades[i].to_string() +
+        " 分，下次复习：第 " +
+        card.due_day.to_string() +
+        " 天",
       )
       i = i + 1
     }
   }
   let stats1 = deck.stats(today)
   println(
-    "\n统计：总卡 " + stats1.total.to_string() + "，已复习 " +
-    stats1.reviewed.to_string() + "，错题 " + stats1.wrong.to_string() +
-    "，今日剩余待复习 " + stats1.due.to_string(),
+    "\n统计：总卡 " +
+    stats1.total.to_string() +
+    "，已复习 " +
+    stats1.reviewed.to_string() +
+    "，错题 " +
+    stats1.wrong.to_string() +
+    "，今日剩余待复习 " +
+    stats1.due.to_string(),
   )
   println("\n=== 错题本导出（可再次导入） ===")
   println(deck.export_wrong())
