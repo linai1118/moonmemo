@@ -16,13 +16,13 @@ pub fn Deck::from_text(text : String) -> Deck {
 }
 
 ///|
-pub fn Deck::size(self : Deck) -> Int {
+pub fn Deck::size(self : Deck) -> Int32 {
   self.cards.length()
 }
 
 ///|
 /// 今天到期的卡片（待复习队列），按到期日从早到晚排序。
-pub fn Deck::due_cards(self : Deck, today : Int) -> Array[Card] {
+pub fn Deck::due_cards(self : Deck, today : Int32) -> Array[Card] {
   let due : Array[Card] = []
   for card in self.cards {
     if card.is_due(today) {
@@ -37,7 +37,7 @@ pub fn Deck::due_cards(self : Deck, today : Int) -> Array[Card] {
 /// 抽卡：从到期卡片中按种子伪随机抽取一张。
 /// 使用线性同余发生器，保证相同种子结果可复现（便于测试与演示）。
 /// 没有到期卡片时返回 None。
-pub fn Deck::draw(self : Deck, today : Int, seed : Int) -> Card? {
+pub fn Deck::draw(self : Deck, today : Int32, seed : Int32) -> Card? {
   let due = self.due_cards(today)
   if due.length() == 0 {
     return None
