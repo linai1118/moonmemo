@@ -1,17 +1,17 @@
 ///|
 /// 卡组统计信息。
 pub struct Stats {
-  total : Int
-  mastered : Int
-  due : Int
-  wrong : Int
-  reviewed : Int
+  total : Int32
+  mastered : Int32
+  due : Int32
+  wrong : Int32
+  reviewed : Int32
 }
 
 ///|
 /// 统计卡组在 `today` 的状态：
 /// 总卡数、已掌握、待复习、错题数、已复习过的卡数。
-pub fn Deck::stats(self : Deck, today : Int) -> Stats {
+pub fn Deck::stats(self : Deck, today : Int32) -> Stats {
   let mut mastered = 0
   let mut due = 0
   let mut wrong = 0
@@ -30,7 +30,7 @@ pub fn Deck::stats(self : Deck, today : Int) -> Stats {
       reviewed = reviewed + 1
     }
   }
-  { total: self.cards.length(), mastered, due, wrong, reviewed }
+  { total: self.cards.length(), mastered, due, wrong, reviewed, }
 }
 
 ///|
