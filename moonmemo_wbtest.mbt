@@ -9,7 +9,10 @@ test "parser: Q/A format with separator" {
   let cards = parse_cards(text)
   assert_eq(cards.length(), 2)
   assert_eq(cards[0].question, "什么是数据库？")
-  assert_eq(cards[1].answer, "能唯一标识一条记录的属性或属性组。")
+  assert_eq(
+    cards[1].answer,
+    "能唯一标识一条记录的属性或属性组。",
+  )
 }
 
 ///|
@@ -92,9 +95,7 @@ test "sm2: grade is clamped to 0..5" {
 
 ///|
 test "deck: due queue, draw and wrong book" {
-  let deck = Deck::from_text(
-    "Q: a\nA: 1\n---\nQ: b\nA: 2\n---\nQ: c\nA: 3\n",
-  )
+  let deck = Deck::from_text("Q: a\nA: 1\n---\nQ: b\nA: 2\n---\nQ: c\nA: 3\n")
   assert_eq(deck.size(), 3)
   assert_eq(deck.due_cards(0).length(), 3)
   let first = deck.draw(0, 42)
