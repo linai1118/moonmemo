@@ -1,0 +1,50 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "linai1118/moonmemo"
+
+// Values
+pub fn parse_cards(String) -> Array[Card]
+
+// Errors
+
+// Types and methods
+pub struct Card {
+  question : String
+  answer : String
+  mut repetitions : Int32
+  mut interval : Int32
+  mut ease : Double
+  mut due_day : Int32
+  mut lapses : Int32
+  mut last_grade : Int32
+}
+pub fn Card::is_due(Self, Int32) -> Bool
+pub fn Card::is_mastered(Self) -> Bool
+pub fn Card::is_wrong(Self) -> Bool
+pub fn Card::new(String, String) -> Self
+pub fn Card::review(Self, Int32, Int32) -> Unit
+
+pub struct Deck {
+  cards : Array[Card]
+}
+pub fn Deck::draw(Self, Int32, Int32) -> Card?
+pub fn Deck::due_cards(Self, Int32) -> Array[Card]
+pub fn Deck::export_all(Self) -> String
+pub fn Deck::export_wrong(Self) -> String
+pub fn Deck::from_text(String) -> Self
+pub fn Deck::new(Array[Card]) -> Self
+pub fn Deck::size(Self) -> Int32
+pub fn Deck::stats(Self, Int32) -> Stats
+pub fn Deck::wrong_cards(Self) -> Array[Card]
+
+pub struct Stats {
+  total : Int32
+  mastered : Int32
+  due : Int32
+  wrong : Int32
+  reviewed : Int32
+}
+pub fn Stats::mastery_rate(Self) -> Double
+
+// Type aliases
+
+// Traits
