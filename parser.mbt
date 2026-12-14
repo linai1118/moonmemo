@@ -21,7 +21,7 @@ fn strip_prefix(line : String, prefixes : Array[String]) -> String? {
   for prefix in prefixes {
     if line.has_prefix(prefix) {
       let rest = line[prefix.length():]
-      return Some(rest.trim().to_string())
+      return Some(rest.trim().to_owned())
     }
   }
   None
@@ -51,7 +51,7 @@ pub fn parse_cards(text : String) -> Array[Card] {
     }
   }
   for raw in text.split("\n") {
-    let line = raw.trim().to_string()
+    let line = raw.trim().to_owned()
     if line == "" || line == "---" {
       continue
     }
