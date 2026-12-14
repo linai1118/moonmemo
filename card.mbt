@@ -10,12 +10,12 @@
 pub struct Card {
   question : String
   answer : String
-  mut repetitions : Int
-  mut interval : Int
+  mut repetitions : Int32
+  mut interval : Int32
   mut ease : Double
-  mut due_day : Int
-  mut lapses : Int
-  mut last_grade : Int
+  mut due_day : Int32
+  mut lapses : Int32
+  mut last_grade : Int32
 }
 
 ///|
@@ -35,7 +35,7 @@ pub fn Card::new(question : String, answer : String) -> Card {
 
 ///|
 /// 卡片在 `today` 是否到期需要复习。
-pub fn Card::is_due(self : Card, today : Int) -> Bool {
+pub fn Card::is_due(self : Card, today : Int32) -> Bool {
   self.due_day <= today
 }
 
