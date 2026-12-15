@@ -2,7 +2,17 @@
 package "linai1118/moonmemo"
 
 // Values
+pub fn fsrs_interval(Double, Double) -> Int32
+
+pub fn fsrs_rating(Int32) -> Int32
+
+pub fn generate_cloze(String) -> Array[Card]
+
+pub fn parse_anki_tsv(String) -> Array[Card]
+
 pub fn parse_cards(String) -> Array[Card]
+
+pub fn retrievability(Double, Double) -> Double
 
 // Errors
 
@@ -16,25 +26,62 @@ pub struct Card {
   mut due_day : Int32
   mut lapses : Int32
   mut last_grade : Int32
+  mut stability : Double
+  mut difficulty : Double
+  mut last_review_day : Int32
+  mut tags : String
 }
 pub fn Card::is_due(Self, Int32) -> Bool
 pub fn Card::is_mastered(Self) -> Bool
 pub fn Card::is_wrong(Self) -> Bool
 pub fn Card::new(String, String) -> Self
+pub fn Card::retrievability(Self, Int32) -> Double
 pub fn Card::review(Self, Int32, Int32) -> Unit
+pub fn Card::review_fsrs(Self, Int32, Int32, Double) -> Unit
 
 pub struct Deck {
   cards : Array[Card]
 }
+pub fn Deck::at_risk(Self, Int32, Double) -> Array[Card]
 pub fn Deck::draw(Self, Int32, Int32) -> Card?
 pub fn Deck::due_cards(Self, Int32) -> Array[Card]
+pub fn Deck::exam_plan(Self, Int32, Int32, Int32) -> ExamPlan
 pub fn Deck::export_all(Self) -> String
+pub fn Deck::export_anki_tsv(Self) -> String
 pub fn Deck::export_wrong(Self) -> String
+pub fn Deck::forecast(Self, Int32, Int32) -> Array[Int32]
+pub fn Deck::forecast_total(Self, Int32, Int32) -> Int32
+pub fn Deck::from_anki_tsv(String) -> Self
+pub fn Deck::from_notes(String) -> Self
 pub fn Deck::from_text(String) -> Self
+pub fn Deck::mastery_report(Self, Int32) -> MasteryReport
 pub fn Deck::new(Array[Card]) -> Self
 pub fn Deck::size(Self) -> Int32
 pub fn Deck::stats(Self, Int32) -> Stats
 pub fn Deck::wrong_cards(Self) -> Array[Card]
+
+pub struct ExamPlan {
+  days_left : Int32
+  total : Int32
+  mastered : Int32
+  required_reviews : Int32
+  daily_quota : Int32
+  feasible : Bool
+  projected_mastered : Int32
+}
+pub fn ExamPlan::to_text(Self) -> String
+
+pub struct MasteryReport {
+  total : Int32
+  mastered : Int32
+  learning : Int32
+  wrong : Int32
+  fresh : Int32
+  avg_retrievability : Double
+  due_next_7 : Int32
+  due_next_30 : Int32
+}
+pub fn MasteryReport::to_text(Self) -> String
 
 pub struct Stats {
   total : Int32
