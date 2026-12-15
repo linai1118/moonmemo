@@ -1,0 +1,127 @@
+///|
+test "fsrs: rating mapping and retrievability curve" {
+  assert_eq(fsrs_rating(0), 1)
+  assert_eq(fsrs_rating(2), 2)
+  assert_eq(fsrs_rating(4), 3)
+  assert_eq(fsrs_rating(5), 4)
+  // t = S 时 R 约 0.9（FSRS 稳定性定义）
+  let r = retrievability(10.0, 10.0)
+  assert_true(r > 0.89 && r < 0.91)
+  assert_true(retrievability(0.0, 10.0) == 1.0)
+  assert_true(retrievability(20.0, 10.0) < r)
+}
+
+///|
+test "fsrs: first review sets stability difficulty and due day" {
+  let card = Card::new("q", "a")
+  card.review_fsrs(4, 0, 0.9)
+  assert_true(card.stability > 3.0 && card.stability < 4.5)
+  assert_true(card.difficulty >= 1.0 && card.difficulty <= 10.0)
+  assert_true(card.interval >= 3)
+  assert_eq(card.due_day, card.interval)
+}
+
+///|
+test "fsrs: success grows stability, forgetting shrinks it" {
+  let card = Card::new("q", "a")
+  card.review_fsrs(4, 0, 0.9)
+  let s1 = card.stability
+  card.review_fsrs(5, card.due_day, 0.9)
+  assert_true(card.stability > s1)
+  let s2 = card.stability
+  card.review_fsrs(0, card.due_day, 0.9)
+  assert_true(card.stability < s2)
+  assert_eq(card.lapses, 1)
+  assert_true(card.is_wrong())
+}
+
+///|
+test "fsrs: easy first review gets longer interval than again" {
+  let easy = Card::new("q", "a")
+  let again = Card::new("q", "a")
+  easy.review_fsrs(5, 0, 0.9)
+  again.review_fsrs(0, 0, 0.9)
+  assert_true(easy.interval > again.interval)
+}
+
+///|
+test "analytics: forecast buckets and totals" {
+  let deck = Deck::from_text("Q: a\nA: 1\n---\nQ: b\nA: 2\n---\nQ: c\nA: 3\n")
+  deck.cards[0].due_day = -2
+  deck.cards[1].due_day = 3
+  deck.cards[2].due_day = 20
+  let f = deck.forecast(0, 7)
+  assert_eq(f.length(), 7)
+  assert_eq(f[0], 1)
+  assert_eq(f[3], 1)
+  assert_eq(deck.forecast_total(0, 7), 2)
+  assert_eq(deck.forecast_total(0, 30), 3)
+}
+
+///|
+test "analytics: at-risk and mastery report" {
+  let deck = Deck::from_text("Q: a\nA: 1\n---\nQ: b\nA: 2\n")
+  deck.cards[0].review_fsrs(4, 0, 0.9)
+  let risk = deck.at_risk(60, 0.8)
+  assert_eq(risk.length(), 1)
+  assert_eq(risk[0].question, "a")
+  let report = deck.mastery_report(0)
+  assert_eq(report.total, 2)
+  assert_eq(report.fresh, 1)
+  assert_true(report.avg_retrievability > 0.9)
+  assert_true(report.to_text().contains("未来7天"))
+}
+
+///|
+test "anki: tsv export import round trip with tags and multiline" {
+  let deck = Deck::from_text(
+    "Q: 什么是主键？\nA: 唯一标识。\n---\nQ: ACID？\nA: 原子性\n一致性\n",
+  )
+  deck.cards[0].tags = "数据库 期末"
+  let tsv = deck.export_anki_tsv()
+  assert_true(tsv.contains("#separator:tab"))
+  let back = Deck::from_anki_tsv(tsv)
+  assert_eq(back.size(), 2)
+  assert_eq(back.cards[0].question, "什么是主键？")
+  assert_eq(back.cards[0].tags, "数据库 期末")
+  assert_true(back.cards[1].answer.contains("一致性"))
+}
+
+///|
+test "anki: import skips directives and strips html" {
+  let text = "#separator:tab\n#html:true\n<b>问题</b>\t答案<br>第二行\ttag1\n坏行\n"
+  let cards = parse_anki_tsv(text)
+  assert_eq(cards.length(), 1)
+  assert_eq(cards[0].question, "问题")
+  assert_true(cards[0].answer.contains("第二行"))
+}
+
+///|
+test "exam: quota feasibility and projection" {
+  let deck = Deck::from_text(
+    "Q: a\nA: 1\n---\nQ: b\nA: 2\n---\nQ: c\nA: 3\n---\nQ: d\nA: 4\n",
+  )
+  // 4 张未学新卡：每张 2+1=3 次，共 12 次；6 天 => 每天 2 张
+  let plan = deck.exam_plan(0, 6, 2)
+  assert_eq(plan.days_left, 6)
+  assert_eq(plan.required_reviews, 12)
+  assert_eq(plan.daily_quota, 2)
+  assert_true(plan.feasible)
+  assert_eq(plan.projected_mastered, 4)
+  let tight = deck.exam_plan(0, 6, 1)
+  assert_true(!tight.feasible)
+  assert_true(tight.projected_mastered < 4)
+  assert_true(plan.to_text().contains("距考试 6 天"))
+}
+
+///|
+test "cloze: generate cards from markdown notes" {
+  let notes = "# 数据库\n事务的特性是**原子性**和**一致性**。\n普通一行没有重点。\n主键能**唯一标识**一条记录。\n"
+  let cards = generate_cloze(notes)
+  assert_eq(cards.length(), 2)
+  assert_true(cards[0].question.contains("____"))
+  assert_eq(cards[0].answer, "原子性、一致性")
+  assert_eq(cards[1].answer, "唯一标识")
+  let deck = Deck::from_notes(notes)
+  assert_eq(deck.size(), 2)
+}
