@@ -19,6 +19,7 @@
 pub fn Card::review(self : Card, grade : Int32, today : Int32) -> Unit {
   let g = if grade < 0 { 0 } else if grade > 5 { 5 } else { grade }
   self.last_grade = g
+  self.last_review_day = today
   if g < 3 {
     self.repetitions = 0
     self.interval = 1
