@@ -16,6 +16,11 @@ pub struct Card {
   mut due_day : Int32
   mut lapses : Int32
   mut last_grade : Int32
+  // FSRS 状态：稳定性（天）与难度（1-10），0 表示尚未用 FSRS 复习
+  mut stability : Double
+  mut difficulty : Double
+  mut last_review_day : Int32
+  mut tags : String
 }
 
 ///|
@@ -30,6 +35,10 @@ pub fn Card::new(question : String, answer : String) -> Card {
     due_day: 0,
     lapses: 0,
     last_grade: -1,
+    stability: 0.0,
+    difficulty: 0.0,
+    last_review_day: -1,
+    tags: "",
   }
 }
 
