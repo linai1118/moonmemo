@@ -76,4 +76,37 @@ fn main {
   )
   println("\n=== 错题本导出（可再次导入） ===")
   println(deck.export_wrong())
+  // FSRS 第二套调度器演示
+  println("=== FSRS 调度演示 ===")
+  let fsrs_card = @lib.Card::new(
+    "什么是范式？", "关系模式的规范化等级。",
+  )
+  fsrs_card.review_fsrs(4, today, 0.9)
+  println(
+    "自评4分：稳定性 " +
+    fsrs_card.stability.to_string() +
+    " 天，难度 " +
+    fsrs_card.difficulty.to_string() +
+    "，间隔 " +
+    fsrs_card.interval.to_string() +
+    " 天",
+  )
+  // 学习分析 + 考试冲刺计划
+  println("\n=== 学习分析 ===")
+  println(deck.mastery_report(today).to_text())
+  println(deck.exam_plan(today, 14, 20).to_text())
+  // 笔记填空卡生成
+  let notes = "事务的特性包括**原子性**与**持久性**。\n主键能**唯一标识**一条记录。\n"
+  let cloze_deck = @lib.Deck::from_notes(notes)
+  println(
+    "\n=== 笔记生成填空卡：" +
+    cloze_deck.size().to_string() +
+    " 张 ===",
+  )
+  for card in cloze_deck.cards {
+    println(card.question + " -> " + card.answer)
+  }
+  // Anki 互通
+  println("\n=== Anki TSV 导出 ===")
+  println(deck.export_anki_tsv())
 }
