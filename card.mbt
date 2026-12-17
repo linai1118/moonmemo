@@ -59,3 +59,9 @@ pub fn Card::is_wrong(self : Card) -> Bool {
 pub fn Card::is_mastered(self : Card) -> Bool {
   self.repetitions >= 3 && self.interval >= 21
 }
+
+///|
+/// 设置卡片标签（空格分隔，可多个）。跨包调用方用此方法打标签。
+pub fn Card::set_tags(self : Card, tags : String) -> Unit {
+  self.tags = tags
+}

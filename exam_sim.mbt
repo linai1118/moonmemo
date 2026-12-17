@@ -1,0 +1,787 @@
+///|
+/// 模拟考场：按标签配比与目标难度从卡组智能组卷，走限时作答流程，自动评分、
+/// 按知识点归因失分（哪类知识点丢分最多），并生成考后补救复习计划。
+///
+/// 公开函数清单：
+/// - `PaperRule::new` / `PaperSpec::new`：单条组卷规则 / 整卷规格
+/// - `Deck::build_paper`：智能组卷（同一种子结果可复现）
+/// - `ExamPaper::size` / `ExamPaper::full_score` / `ExamPaper::duration`
+///   / `ExamPaper::start`
+/// - `ExamSession::total` / `ExamSession::answered` / `ExamSession::unanswered`
+///   / `ExamSession::current` / `ExamSession::time_left` / `ExamSession::is_over`
+///   / `ExamSession::tick` / `ExamSession::answer` / `ExamSession::skip`
+///   / `ExamSession::finish`
+/// - `ExamResult::score_rate` / `ExamResult::top_loss_tag`
+///   / `ExamResult::tag_loss_of` / `ExamResult::remedial_plan`
+///   / `ExamResult::to_text`
+/// - `RemedialPlan::to_text`
+///
+/// 与现有模块的关系：
+/// - 只读 `Card`（card.mbt）的现有字段，不新增字段、不改动任何现有公开 API；
+/// - 组卷的风险项直接复用 `Card::retrievability`（fsrs.mbt），难度优先取 FSRS
+///   的 `difficulty`；本文件的 `card_hardness` 同时被 card_quality.mbt 复用；
+/// - `ExamSession::finish` 会调用 sm2.mbt 的 `Card::review`，把得分率低于 60%
+///   的题目（含超时未答题）打进错题本。Card 是引用语义，所以交卷后卡组状态
+///   立即进入抢救队列，与错题本 / 抽卡 / 学习分析自动打通；
+/// - `ExamResult::remedial_plan` 的单卡复习量模型与 exam.mbt 的
+///   `Deck::exam_plan` 保持一致（未掌握约 2 次、错题 +1、未学过 +1），
+///   并复用 exam.mbt 里已有的包内函数 `ceil_div`。
+
+///|
+/// 单条组卷规则：某个标签（知识点）出几题、每题几分。
+pub struct PaperRule {
+  tag : String
+  count : Int32
+  score : Int32
+}
+
+///|
+/// 新建组卷规则；题量负数按 0 处理，每题分数至少 1 分。
+pub fn PaperRule::new(tag : String, count : Int32, score : Int32) -> PaperRule {
+  let c = if count < 0 { 0 } else { count }
+  let s = if score < 1 { 1 } else { score }
+  { tag, count: c, score: s, }
+}
+
+///|
+/// 整卷规格：规则列表 + 目标难度 + 每题限时（分钟）。
+/// `target_difficulty` 取 1-10，越大越倾向抽难题。
+pub struct PaperSpec {
+  rules : Array[PaperRule]
+  target_difficulty : Double
+  minutes_per_card : Int32
+}
+
+///|
+/// 新建整卷规格；目标难度限制在 1-10，每题限时至少 1 分钟。
+pub fn PaperSpec::new(
+  rules : Array[PaperRule],
+  target_difficulty : Double,
+  minutes_per_card : Int32,
+) -> PaperSpec {
+  let d = if target_difficulty < 1.0 {
+    1.0
+  } else if target_difficulty > 10.0 {
+    10.0
+  } else {
+    target_difficulty
+  }
+  let m = if minutes_per_card < 1 { 1 } else { minutes_per_card }
+  { rules, target_difficulty: d, minutes_per_card: m, }
+}
+
+///|
+/// 卡片标签拆分：空格分隔，兼容 anki.mbt 导出的标签列写法。
+fn card_tags(card : Card) -> Array[String] {
+  let tags : Array[String] = []
+  for t in card.tags.split(" ") {
+    let tag = t.trim().to_owned()
+    if tag != "" {
+      tags.push(tag)
+    }
+  }
+  tags
+}
+
+///|
+/// 卡片是否带某个标签。
+fn has_tag(card : Card, tag : String) -> Bool {
+  let want = tag.trim().to_owned()
+  let mut found = false
+  if want != "" {
+    for t in card_tags(card) {
+      if t == want {
+        found = true
+      }
+    }
+  }
+  found
+}
+
+///|
+/// 没有任何标签的卡片在归因表里的名字。
+fn untagged_label() -> String {
+  "未标签"
+}
+
+///|
+/// 卡片是否属于归因表里的某一项（「未标签」匹配没有任何标签的卡片）。
+fn matches_loss_tag(card : Card, tag : String) -> Bool {
+  if tag == untagged_label() {
+    card_tags(card).length() == 0
+  } else {
+    has_tag(card, tag)
+  }
+}
+
+///|
+/// 卡片难度估计（1-10）。优先用 FSRS 维护的 `difficulty`；没有 FSRS 状态时，
+/// 由遗忘次数、最近一次自评、ease factor 与连续答对次数推出可解释的估计值：
+/// 基准 3.0，每次遗忘 +1.2，最近一次没答对 +1.0，ease 每低于 2.5 一点 +2.0，
+/// 每次连续答对 -0.3，结果限制在 1-10。card_quality.mbt 复用本函数。
+fn card_hardness(card : Card) -> Double {
+  if card.difficulty > 0.0 {
+    card.difficulty
+  } else {
+    let ease_gap = 2.5 - card.ease
+    let penalty = if card.last_grade >= 0 && card.last_grade < 3 {
+      1.0
+    } else {
+      0.0
+    }
+    let ease_bonus = if ease_gap > 0.0 { ease_gap * 2.0 } else { 0.0 }
+    let lapse_bonus = card.lapses.to_double() * 1.2
+    let rep_penalty = card.repetitions.to_double() * 0.3
+    let est = 3.0 + lapse_bonus + penalty + ease_bonus - rep_penalty
+    if est < 1.0 {
+      1.0
+    } else if est > 10.0 {
+      10.0
+    } else {
+      est
+    }
+  }
+}
+
+///|
+/// 组卷风险分（0-1）：越可能被考倒的卡片越应该出现在卷子上。
+/// 没学过的卡片按 0.6 计（未知风险，不与「已经忘光了」的卡抢位次）；
+/// 已复习过的卡片用 1 - 可提取性。
+fn risk_score(card : Card, today : Int32) -> Double {
+  if card.last_review_day < 0 {
+    0.6
+  } else {
+    let r = card.retrievability(today)
+    if r < 0.0 {
+      1.0
+    } else if r > 1.0 {
+      0.0
+    } else {
+      1.0 - r
+    }
+  }
+}
+
+///|
+/// 稳定的伪随机扰动（0-0.99）：只由卡片内容与复习计数决定，因此同一副卡组、
+/// 同一颗种子组出的卷子完全一致（可复现、可写测试）。与 `Deck::draw` 不同，
+/// 负数先做 `-(x + 1)` 平移再取模，保证下标 / 扰动值一定非负。
+fn jitter(card : Card, seed : Int32) -> Double {
+  let lens = card.question.length() + card.answer.length()
+  let mixed = seed * 31 + lens * 13 + card.lapses * 3 + card.repetitions
+  let m = if mixed < 0 { -(mixed + 1) } else { mixed }
+  (m % 100).to_double() / 100.0
+}
+
+///|
+/// 组卷评分：越贴近目标难度、越可能失分、扰动越靠前的卡片越优先入卷。
+fn pick_score(
+  card : Card,
+  target : Double,
+  today : Int32,
+  seed : Int32,
+) -> Double {
+  let h = card_hardness(card)
+  let gap = if h > target { h - target } else { target - h }
+  risk_score(card, today) * 1.5 - gap + jitter(card, seed) * 0.4
+}
+
+///|
+/// 卡片去重用的内容键（只看题干与答案，复习状态不参与）。
+fn key_of(card : Card) -> String {
+  let qlen = card.question.length().to_string()
+  let alen = card.answer.length().to_string()
+  qlen + "|" + alen + "|" + card.question
+}
+
+///|
+/// 该卡片是否已经入卷（按内容键判断，避免同一道题出两次）。
+fn is_picked(picked : Array[String], card : Card) -> Bool {
+  let key = key_of(card)
+  let mut found = false
+  for p in picked {
+    if p == key {
+      found = true
+    }
+  }
+  found
+}
+
+///|
+/// 在标签列表里找标签下标，找不到返回 -1。
+fn index_of_tag(tags : Array[String], tag : String) -> Int32 {
+  let mut idx = -1
+  for i, t in tags {
+    if idx < 0 && t == tag {
+      idx = i
+    }
+  }
+  idx
+}
+
+///|
+/// 百分比文本（四舍五入到整数百分比）。
+fn percent_text(rate : Double) -> String {
+  let p = (rate * 100.0 + 0.5).to_int().to_string()
+  p + "%"
+}
+
+///|
+/// 一张模拟卷：题目、每题分值、总分、限时与题量缺口。
+/// `shortfall` 是即使从全卡组兜底补齐后仍然缺的题数（卡组太小或规则太严）。
+pub struct ExamPaper {
+  questions : Array[Card]
+  scores : Array[Int32]
+  total_score : Int32
+  minutes_per_card : Int32
+  duration_minutes : Int32
+  shortfall : Int32
+}
+
+///|
+/// 智能组卷：
+/// 1. 逐条规则取候选卡片（已入卷的不再取），按「贴近目标难度 + 风险高」排序，
+///    取该规则要求的题量；
+/// 2. 某个标签的卡片不够时，从剩余卡片里按风险分从高到低兜底补齐，
+///    兜底题按 1 分计，保证卷面题量稳定；
+/// 3. 补完仍不够则记入 `shortfall`。
+/// 纯逻辑、无 IO；同一种子可复现。
+pub fn Deck::build_paper(
+  self : Deck,
+  spec : PaperSpec,
+  today : Int32,
+  seed : Int32,
+) -> ExamPaper {
+  let questions : Array[Card] = []
+  let scores : Array[Int32] = []
+  let picked : Array[String] = []
+  let mut total = 0
+  let mut deficit = 0
+  for rule in spec.rules {
+    let pool : Array[Card] = []
+    for card in self.cards {
+      let fresh_card = !is_picked(picked, card)
+      if fresh_card && has_tag(card, rule.tag) {
+        pool.push(card)
+      }
+    }
+    let target = spec.target_difficulty
+    let ordered = pool
+    ordered.sort_by((a, b) => {
+      let sa = pick_score(a, target, today, seed)
+      let sb = pick_score(b, target, today, seed)
+      sb.compare(sa)
+    })
+    let mut n = 0
+    for card in ordered {
+      if n < rule.count {
+        questions.push(card)
+        scores.push(rule.score)
+        picked.push(key_of(card))
+        total = total + rule.score
+        n = n + 1
+      }
+    }
+    if n < rule.count {
+      deficit = deficit + (rule.count - n)
+    }
+  }
+  if deficit > 0 {
+    let rest : Array[Card] = []
+    for card in self.cards {
+      if !is_picked(picked, card) {
+        rest.push(card)
+      }
+    }
+    let by_risk = rest
+    by_risk.sort_by((a, b) => risk_score(b, today).compare(risk_score(a, today)))
+    let mut m = 0
+    for card in by_risk {
+      if m < deficit {
+        questions.push(card)
+        scores.push(1)
+        picked.push(key_of(card))
+        total = total + 1
+        m = m + 1
+      }
+    }
+    deficit = deficit - m
+  }
+  let duration = questions.length() * spec.minutes_per_card
+  {
+    questions,
+    scores,
+    total_score: total,
+    minutes_per_card: spec.minutes_per_card,
+    duration_minutes: duration,
+    shortfall: deficit,
+  }
+}
+
+///|
+/// 卷面题数。
+pub fn ExamPaper::size(self : ExamPaper) -> Int32 {
+  self.questions.length()
+}
+
+///|
+/// 卷面总分。
+pub fn ExamPaper::full_score(self : ExamPaper) -> Int32 {
+  self.total_score
+}
+
+///|
+/// 整卷限时（分钟）。
+pub fn ExamPaper::duration(self : ExamPaper) -> Int32 {
+  self.duration_minutes
+}
+
+///|
+/// 开始考试：所有题目置为未作答（-1），计时从 0 开始。
+pub fn ExamPaper::start(self : ExamPaper) -> ExamSession {
+  let grades : Array[Int32] = []
+  for _ in 0..<self.questions.length() {
+    grades.push(-1)
+  }
+  {
+    paper: self,
+    minutes_per_card: self.minutes_per_card,
+    cursor: 0,
+    elapsed: 0,
+    grades,
+  }
+}
+
+///|
+/// 限时作答流程状态：当前指针、已用时、每题限时、每题自评分（-1 为未作答）。
+pub struct ExamSession {
+  paper : ExamPaper
+  minutes_per_card : Int32
+  mut cursor : Int32
+  mut elapsed : Int32
+  grades : Array[Int32]
+}
+
+///|
+/// 卷子总题数。
+pub fn ExamSession::total(self : ExamSession) -> Int32 {
+  self.paper.questions.length()
+}
+
+///|
+/// 已作答题数（跳过的题记 0 分，也算已作答）。
+pub fn ExamSession::answered(self : ExamSession) -> Int32 {
+  let mut n = 0
+  for g in self.grades {
+    if g >= 0 {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
+/// 未作答题数（只会因为超时而产生）。
+pub fn ExamSession::unanswered(self : ExamSession) -> Int32 {
+  self.total() - self.answered()
+}
+
+///|
+/// 当前待作答的题目；答完或超时返回 None。
+pub fn ExamSession::current(self : ExamSession) -> Card? {
+  if self.is_over() {
+    None
+  } else {
+    Some(self.paper.questions[self.cursor])
+  }
+}
+
+///|
+/// 剩余时间（分钟），不小于 0。
+pub fn ExamSession::time_left(self : ExamSession) -> Int32 {
+  let left = self.paper.duration_minutes - self.elapsed
+  if left < 0 {
+    0
+  } else {
+    left
+  }
+}
+
+///|
+/// 考试是否结束：题做完了，或者用时达到限时。空卷（卡组为空）立即结束。
+pub fn ExamSession::is_over(self : ExamSession) -> Bool {
+  let done = self.cursor >= self.paper.questions.length()
+  let timeout = self.elapsed >= self.paper.duration_minutes
+  done || timeout
+}
+
+///|
+/// 只推进计时不作答（在一题上纠结了很久的场景）。返回是否仍在考试时间内。
+pub fn ExamSession::tick(self : ExamSession, minutes : Int32) -> Bool {
+  let add = if minutes < 0 { 0 } else { minutes }
+  self.elapsed = self.elapsed + add
+  !self.is_over()
+}
+
+///|
+/// 作答当前题：`grade` 为 0-5 自评（超出范围按 sm2.mbt 的口径截断），
+/// `minutes` 为该题耗时（<=0 时按每题限时计）。返回是否还有下一题。
+/// 考试期间不改动卡片状态，避免「边考边改排期」污染数据。
+pub fn ExamSession::answer(
+  self : ExamSession,
+  grade : Int32,
+  minutes : Int32,
+) -> Bool {
+  if self.is_over() {
+    false
+  } else {
+    let g = if grade < 0 { 0 } else if grade > 5 { 5 } else { grade }
+    self.grades[self.cursor] = g
+    let used = if minutes <= 0 { self.minutes_per_card } else { minutes }
+    self.elapsed = self.elapsed + used
+    self.cursor = self.cursor + 1
+    !self.is_over()
+  }
+}
+
+///|
+/// 跳过当前题：按 0 分记为已作答并计时。返回是否还有下一题。
+pub fn ExamSession::skip(self : ExamSession, minutes : Int32) -> Bool {
+  self.answer(0, minutes)
+}
+
+///|
+/// 某个知识点的失分归因。
+pub struct TagLoss {
+  tag : String
+  asked : Int32
+  full : Int32
+  earned : Int32
+  lost : Int32
+  loss_rate : Double
+}
+
+///|
+/// 考试结果：得分、用时、按知识点的失分归因、失分卡片。
+/// `weak_cards` 与 `weak_need` 一一对应；`weak_need` 是该卡在交卷当时还需要
+/// 复习的次数，在改写卡片状态之前就算好了。
+pub struct ExamResult {
+  total_questions : Int32
+  answered : Int32
+  unanswered : Int32
+  full_score : Int32
+  earned : Int32
+  minutes_used : Int32
+  duration : Int32
+  overtime : Int32
+  passed : Bool
+  tag_losses : Array[TagLoss]
+  weak_cards : Array[Card]
+  weak_need : Array[Int32]
+}
+
+///|
+/// 交卷：自动评分 + 错题归因，并把得分率低于 60% 的题目（含超时未答）按 SM-2
+/// 打进错题本（自评记 1 分，间隔重置为 1 天）。一份卷子只交一次：
+/// 重复交卷会重复计遗忘次数。
+pub fn ExamSession::finish(self : ExamSession, today : Int32) -> ExamResult {
+  let questions = self.paper.questions
+  let scores = self.paper.scores
+  let tags : Array[String] = []
+  let t_full : Array[Int32] = []
+  let t_earned : Array[Int32] = []
+  let t_asked : Array[Int32] = []
+  let weak : Array[Card] = []
+  let weak_need : Array[Int32] = []
+  let mut full = 0
+  let mut earned = 0
+  let mut answered_n = 0
+  for i, card in questions {
+    let q_full = if i < scores.length() { scores[i] } else { 1 }
+    full = full + q_full
+    let g = if i < self.grades.length() { self.grades[i] } else { -1 }
+    let q_earned = if g < 0 { 0 } else { q_full * g / 5 }
+    if g >= 0 {
+      answered_n = answered_n + 1
+    }
+    earned = earned + q_earned
+    let keys = card_tags(card)
+    let keys2 = if keys.length() == 0 { [untagged_label()] } else { keys }
+    for k in keys2 {
+      let idx = index_of_tag(tags, k)
+      if idx < 0 {
+        tags.push(k)
+        t_full.push(q_full)
+        t_earned.push(q_earned)
+        t_asked.push(1)
+      } else {
+        t_full[idx] = t_full[idx] + q_full
+        t_earned[idx] = t_earned[idx] + q_earned
+        t_asked[idx] = t_asked[idx] + 1
+      }
+    }
+    let rate = if q_full <= 0 { 0 } else { q_earned * 100 / q_full }
+    if rate < 60 {
+      // 复习量需求在改状态之前算：未掌握约 2 次，错题 +1，未学过 +1
+      let wrong_extra = if card.is_wrong() { 1 } else { 0 }
+      let fresh_extra = if card.last_review_day < 0 { 1 } else { 0 }
+      weak.push(card)
+      weak_need.push(2 + wrong_extra + fresh_extra)
+    }
+  }
+  let losses : Array[TagLoss] = []
+  for i, tag in tags {
+    let lost = t_full[i] - t_earned[i]
+    let rate = if t_full[i] <= 0 {
+      0.0
+    } else {
+      lost.to_double() / t_full[i].to_double()
+    }
+    losses.push({
+      tag,
+      asked: t_asked[i],
+      full: t_full[i],
+      earned: t_earned[i],
+      lost,
+      loss_rate: rate,
+    })
+  }
+  let sorted = losses
+  sorted.sort_by((a, b) => {
+    if a.lost != b.lost {
+      b.lost.compare(a.lost)
+    } else {
+      b.loss_rate.compare(a.loss_rate)
+    }
+  })
+  // 失分题打进错题本：与错题本 / 抽卡 / 学习分析自动打通
+  for card in weak {
+    card.review(1, today)
+  }
+  let dur = self.paper.duration_minutes
+  let overtime = if self.elapsed > dur { self.elapsed - dur } else { 0 }
+  let percent = if full == 0 { 0 } else { earned * 100 / full }
+  {
+    total_questions: questions.length(),
+    answered: answered_n,
+    unanswered: questions.length() - answered_n,
+    full_score: full,
+    earned,
+    minutes_used: self.elapsed,
+    duration: dur,
+    overtime,
+    passed: full > 0 && percent >= 60,
+    tag_losses: sorted,
+    weak_cards: weak,
+    weak_need,
+  }
+}
+
+///|
+/// 得分率（0-1）；总分为 0 时返回 0。
+pub fn ExamResult::score_rate(self : ExamResult) -> Double {
+  if self.full_score == 0 {
+    0.0
+  } else {
+    self.earned.to_double() / self.full_score.to_double()
+  }
+}
+
+///|
+/// 丢分最多的知识点；没有归因数据时返回空串。
+pub fn ExamResult::top_loss_tag(self : ExamResult) -> String {
+  if self.tag_losses.length() == 0 {
+    ""
+  } else {
+    self.tag_losses[0].tag
+  }
+}
+
+///|
+/// 指定知识点的失分情况；没有考到该知识点返回 None。
+pub fn ExamResult::tag_loss_of(self : ExamResult, tag : String) -> TagLoss? {
+  let mut idx = -1
+  for i, t in self.tag_losses {
+    if idx < 0 && t.tag == tag {
+      idx = i
+    }
+  }
+  if idx < 0 {
+    None
+  } else {
+    Some(self.tag_losses[idx])
+  }
+}
+
+///|
+/// 考后归因报告（多行文本）：得分、及格线、用时与超时、失分知识点排行。
+pub fn ExamResult::to_text(self : ExamResult) -> String {
+  if self.total_questions == 0 {
+    return "本次没有组到题目：卡组为空或标签与组卷规则不匹配，先导入卡组或放宽规则。"
+  }
+  let verdict = if self.passed {
+    "达到 60% 及格线"
+  } else {
+    "未达 60% 及格线"
+  }
+  let late = if self.overtime > 0 {
+    "，超时 " + self.overtime.to_string() + " 分钟"
+  } else {
+    ""
+  }
+  let head = "模拟考：" +
+    self.earned.to_string() +
+    "/" +
+    self.full_score.to_string() +
+    " 分（得分率 " +
+    percent_text(self.score_rate()) +
+    "），" +
+    verdict +
+    "；作答 " +
+    self.answered.to_string() +
+    "/" +
+    self.total_questions.to_string() +
+    " 题，用时 " +
+    self.minutes_used.to_string() +
+    "/" +
+    self.duration.to_string() +
+    " 分钟" +
+    late +
+    "\n错题归因（按失分从多到少）："
+  let mut out = head
+  for i, t in self.tag_losses {
+    if i < 5 {
+      let line = "\n- " +
+        t.tag +
+        "：丢 " +
+        t.lost.to_string() +
+        " 分 / 共 " +
+        t.full.to_string() +
+        " 分（失分率 " +
+        percent_text(t.loss_rate) +
+        "，考了 " +
+        t.asked.to_string() +
+        " 题）"
+      out = out + line
+    }
+  }
+  let tail = "\n失分卡片 " +
+    self.weak_cards.length().to_string() +
+    " 张，已按 SM-2 自动打入错题本（下次复习为明天）。"
+  out + tail
+}
+
+///|
+/// 补救计划里某个知识点的行动项。
+pub struct RemedialStep {
+  tag : String
+  focus_cards : Int32
+  required_reviews : Int32
+  daily_reviews : Int32
+  loss_rate : Double
+}
+
+///|
+/// 考后补救复习计划：按失分知识点排定优先级，算到考试日前每天要刷多少次。
+pub struct RemedialPlan {
+  days_left : Int32
+  focus_cards : Int32
+  required_reviews : Int32
+  daily_load : Int32
+  feasible : Bool
+  steps : Array[RemedialStep]
+}
+
+///|
+/// 生成考后补救计划。`daily_limit` 为每天最多能复习的次数；
+/// `exam_day <= today` 时按「今天就要考」处理，剩余天数取 1 天集中抢救。
+/// 只处理本次真实丢分的知识点（`lost > 0`），顺序沿用归因排序。
+pub fn ExamResult::remedial_plan(
+  self : ExamResult,
+  today : Int32,
+  exam_day : Int32,
+  daily_limit : Int32,
+) -> RemedialPlan {
+  let days_left = if exam_day > today { exam_day - today } else { 0 }
+  let days = if days_left < 1 { 1 } else { days_left }
+  let limit = if daily_limit < 1 { 1 } else { daily_limit }
+  let steps : Array[RemedialStep] = []
+  let mut total_cards = 0
+  let mut total_reviews = 0
+  for t in self.tag_losses {
+    if t.lost > 0 {
+      let mut cards_n = 0
+      let mut need = 0
+      for i, card in self.weak_cards {
+        if matches_loss_tag(card, t.tag) {
+          cards_n = cards_n + 1
+          let extra = if i < self.weak_need.length() {
+            self.weak_need[i]
+          } else {
+            2
+          }
+          need = need + extra
+        }
+      }
+      let step_daily = ceil_div(need, days)
+      if cards_n > 0 {
+        steps.push({
+          tag: t.tag,
+          focus_cards: cards_n,
+          required_reviews: need,
+          daily_reviews: step_daily,
+          loss_rate: t.loss_rate,
+        })
+      }
+      total_cards = total_cards + cards_n
+      total_reviews = total_reviews + need
+    }
+  }
+  let load = ceil_div(total_reviews, days)
+  {
+    days_left,
+    focus_cards: total_cards,
+    required_reviews: total_reviews,
+    daily_load: load,
+    feasible: load <= limit,
+    steps,
+  }
+}
+
+///|
+/// 补救计划文本（多行）：总缺口、每天配额、是否来得及、逐知识点行动项。
+pub fn RemedialPlan::to_text(self : RemedialPlan) -> String {
+  if self.steps.length() == 0 {
+    return "本次模拟考没有需要补救的知识点。"
+  }
+  let verdict = if self.feasible {
+    "按每日上限来得及"
+  } else {
+    "超过每日上限，需要压缩题量或提前"
+  }
+  let head = "考后补救：" +
+    self.focus_cards.to_string() +
+    " 张失分卡需要约 " +
+    self.required_reviews.to_string() +
+    " 次复习，剩 " +
+    self.days_left.to_string() +
+    " 天则每天至少 " +
+    self.daily_load.to_string() +
+    " 次，" +
+    verdict
+  let mut out = head
+  for s in self.steps {
+    let line = "\n- 先补 " +
+      s.tag +
+      "：重点 " +
+      s.focus_cards.to_string() +
+      " 张卡，约 " +
+      s.required_reviews.to_string() +
+      " 次复习（每天 " +
+      s.daily_reviews.to_string() +
+      " 次），该知识点失分率 " +
+      percent_text(s.loss_rate)
+    out = out + line
+  }
+  out
+}

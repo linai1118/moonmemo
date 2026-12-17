@@ -31,17 +31,26 @@ fn cloze_line(line : String) -> (String, Array[String]) {
 ///|
 /// 从 Markdown 文本生成填空卡：每个含 **加粗** 的行生成一张卡，
 /// 问题为挖空句，答案为被挖的词（多个词以「、」连接）。
-/// 标题行（# 开头）与无加粗行跳过。
+/// 标题行（# 开头）不生成卡，但标题文本自动成为其后卡片的标签，
+/// 生成的卡组可直接进入知识点图谱与按标签组卷。
 pub fn generate_cloze(text : String) -> Array[Card] {
   let cards : Array[Card] = []
+  let mut chapter = ""
   for raw in text.split("\n") {
     let line = raw.trim().to_owned()
-    if line == "" || line.has_prefix("#") {
+    if line == "" {
+      continue
+    }
+    if line.has_prefix("#") {
+      chapter = replace_all(line, "#", "").trim().to_owned()
+      chapter = replace_all(chapter, " ", "")
       continue
     }
     let (question, blanks) = cloze_line(line)
     if blanks.length() > 0 {
-      cards.push(Card::new(question, blanks.join("、")))
+      let card = Card::new(question, blanks.join("、"))
+      card.tags = chapter
+      cards.push(card)
     }
   }
   cards

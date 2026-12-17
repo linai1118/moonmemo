@@ -106,6 +106,35 @@ fn main {
   for card in cloze_deck.cards {
     println(card.question + " -> " + card.answer)
   }
+  // 三个升级功能演示：给卡片打标签后组卷、看图谱、做体检
+  deck.cards[0].set_tags("数据库基础")
+  deck.cards[1].set_tags("数据库基础 键")
+  deck.cards[2].set_tags("事务")
+  deck.cards[3].set_tags("键")
+  deck.cards[4].set_tags("SQL")
+  println("\n=== 知识点掌握图谱 ===")
+  println(deck.knowledge_map(today).to_text())
+  println("=== 模拟考场 ===")
+  let spec = @lib.PaperSpec::new(
+    [
+      @lib.PaperRule::new("数据库基础", 2, 10),
+      @lib.PaperRule::new("事务", 1, 20),
+      @lib.PaperRule::new("SQL", 1, 10),
+    ],
+    5.0,
+    2,
+  )
+  let paper = deck.build_paper(spec, today, 42)
+  let session = paper.start()
+  ignore(session.answer(5, 1))
+  ignore(session.answer(4, 1))
+  ignore(session.answer(1, 1))
+  ignore(session.answer(3, 1))
+  let result = session.finish(today)
+  println(result.to_text())
+  println(result.remedial_plan(today, 7, 10).to_text())
+  println("\n=== 卡片质量体检 ===")
+  println(deck.quality_report().to_text())
   // Anki 互通
   println("\n=== Anki TSV 导出 ===")
   println(deck.export_anki_tsv())

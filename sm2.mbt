@@ -36,6 +36,9 @@ pub fn Card::review(self : Card, grade : Int32, today : Int32) -> Unit {
     if self.interval < 1 {
       self.interval = 1
     }
+    if self.interval > 365 {
+      self.interval = 365
+    }
   }
   // ease' = ease + (0.1 - (5 - grade) * (0.08 + (5 - grade) * 0.02))
   let q = (5 - g).to_double()

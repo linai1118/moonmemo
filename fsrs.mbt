@@ -58,13 +58,16 @@ pub fn retrievability(elapsed : Double, stability : Double) -> Double {
 }
 
 ///|
-/// 目标保持率下由稳定性换算复习间隔（天，至少 1 天）。
+/// 目标保持率下由稳定性换算复习间隔（天，至少 1 天、上限 365 天）。
+/// 上限防止稳定性极大时一次排到几十年后（期末复习场景无意义）。
 pub fn fsrs_interval(stability : Double, retention : Double) -> Int32 {
   let r = clamp_double(retention, 0.7, 0.97)
   let days = stability * 81.0 / 19.0 * (@math.pow(r, -2.0) - 1.0)
   let rounded = (days + 0.5).to_int()
   if rounded < 1 {
     1
+  } else if rounded > 365 {
+    365
   } else {
     rounded
   }

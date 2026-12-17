@@ -38,11 +38,26 @@ pub fn Card::new(String, String) -> Self
 pub fn Card::retrievability(Self, Int32) -> Double
 pub fn Card::review(Self, Int32, Int32) -> Unit
 pub fn Card::review_fsrs(Self, Int32, Int32, Double) -> Unit
+pub fn Card::set_tags(Self, String) -> Unit
+
+pub struct CardIssue {
+  code : String
+  message : String
+  penalty : Int32
+}
+
+pub struct CardQuality {
+  index : Int32
+  question : String
+  score : Int32
+  issues : Array[CardIssue]
+}
 
 pub struct Deck {
   cards : Array[Card]
 }
 pub fn Deck::at_risk(Self, Int32, Double) -> Array[Card]
+pub fn Deck::build_paper(Self, PaperSpec, Int32, Int32) -> ExamPaper
 pub fn Deck::draw(Self, Int32, Int32) -> Card?
 pub fn Deck::due_cards(Self, Int32) -> Array[Card]
 pub fn Deck::exam_plan(Self, Int32, Int32, Int32) -> ExamPlan
@@ -54,11 +69,27 @@ pub fn Deck::forecast_total(Self, Int32, Int32) -> Int32
 pub fn Deck::from_anki_tsv(String) -> Self
 pub fn Deck::from_notes(String) -> Self
 pub fn Deck::from_text(String) -> Self
+pub fn Deck::knowledge_map(Self, Int32) -> KnowledgeMap
 pub fn Deck::mastery_report(Self, Int32) -> MasteryReport
+pub fn Deck::needs_cleanup(Self) -> Bool
 pub fn Deck::new(Array[Card]) -> Self
+pub fn Deck::quality_report(Self) -> QualityReport
 pub fn Deck::size(Self) -> Int32
 pub fn Deck::stats(Self, Int32) -> Stats
 pub fn Deck::wrong_cards(Self) -> Array[Card]
+
+pub struct ExamPaper {
+  questions : Array[Card]
+  scores : Array[Int32]
+  total_score : Int32
+  minutes_per_card : Int32
+  duration_minutes : Int32
+  shortfall : Int32
+}
+pub fn ExamPaper::duration(Self) -> Int32
+pub fn ExamPaper::full_score(Self) -> Int32
+pub fn ExamPaper::size(Self) -> Int32
+pub fn ExamPaper::start(Self) -> ExamSession
 
 pub struct ExamPlan {
   days_left : Int32
@@ -70,6 +101,59 @@ pub struct ExamPlan {
   projected_mastered : Int32
 }
 pub fn ExamPlan::to_text(Self) -> String
+
+pub struct ExamResult {
+  total_questions : Int32
+  answered : Int32
+  unanswered : Int32
+  full_score : Int32
+  earned : Int32
+  minutes_used : Int32
+  duration : Int32
+  overtime : Int32
+  passed : Bool
+  tag_losses : Array[TagLoss]
+  weak_cards : Array[Card]
+  weak_need : Array[Int32]
+}
+pub fn ExamResult::remedial_plan(Self, Int32, Int32, Int32) -> RemedialPlan
+pub fn ExamResult::score_rate(Self) -> Double
+pub fn ExamResult::tag_loss_of(Self, String) -> TagLoss?
+pub fn ExamResult::to_text(Self) -> String
+pub fn ExamResult::top_loss_tag(Self) -> String
+
+pub struct ExamSession {
+  paper : ExamPaper
+  minutes_per_card : Int32
+  mut cursor : Int32
+  mut elapsed : Int32
+  grades : Array[Int32]
+}
+pub fn ExamSession::answer(Self, Int32, Int32) -> Bool
+pub fn ExamSession::answered(Self) -> Int32
+pub fn ExamSession::current(Self) -> Card?
+pub fn ExamSession::finish(Self, Int32) -> ExamResult
+pub fn ExamSession::is_over(Self) -> Bool
+pub fn ExamSession::skip(Self, Int32) -> Bool
+pub fn ExamSession::tick(Self, Int32) -> Bool
+pub fn ExamSession::time_left(Self) -> Int32
+pub fn ExamSession::total(Self) -> Int32
+pub fn ExamSession::unanswered(Self) -> Int32
+
+pub struct KnowledgeMap {
+  nodes : Array[TagNode]
+  total_cards : Int32
+  tagged_cards : Int32
+  untagged_cards : Int32
+  link_count : Int32
+}
+pub fn KnowledgeMap::next_best(Self) -> String
+pub fn KnowledgeMap::node_count(Self) -> Int32
+pub fn KnowledgeMap::overall_mastery(Self) -> Double
+pub fn KnowledgeMap::recommend(Self, Int32) -> Array[Recommendation]
+pub fn KnowledgeMap::to_heatmap(Self) -> String
+pub fn KnowledgeMap::to_text(Self) -> String
+pub fn KnowledgeMap::weakest(Self, Int32) -> Array[TagNode]
 
 pub struct MasteryReport {
   total : Int32
@@ -83,6 +167,58 @@ pub struct MasteryReport {
 }
 pub fn MasteryReport::to_text(Self) -> String
 
+pub struct PaperRule {
+  tag : String
+  count : Int32
+  score : Int32
+}
+pub fn PaperRule::new(String, Int32, Int32) -> Self
+
+pub struct PaperSpec {
+  rules : Array[PaperRule]
+  target_difficulty : Double
+  minutes_per_card : Int32
+}
+pub fn PaperSpec::new(Array[PaperRule], Double, Int32) -> Self
+
+pub struct QualityReport {
+  total : Int32
+  average : Int32
+  flagged : Int32
+  duplicates : Int32
+  overlong : Int32
+  leaks : Int32
+  untagged : Int32
+  balance_note : String
+  cards : Array[CardQuality]
+}
+pub fn QualityReport::to_text(Self) -> String
+pub fn QualityReport::worst(Self, Int32) -> Array[CardQuality]
+
+pub struct Recommendation {
+  tag : String
+  value : Double
+  reason : String
+}
+
+pub struct RemedialPlan {
+  days_left : Int32
+  focus_cards : Int32
+  required_reviews : Int32
+  daily_load : Int32
+  feasible : Bool
+  steps : Array[RemedialStep]
+}
+pub fn RemedialPlan::to_text(Self) -> String
+
+pub struct RemedialStep {
+  tag : String
+  focus_cards : Int32
+  required_reviews : Int32
+  daily_reviews : Int32
+  loss_rate : Double
+}
+
 pub struct Stats {
   total : Int32
   mastered : Int32
@@ -91,6 +227,27 @@ pub struct Stats {
   reviewed : Int32
 }
 pub fn Stats::mastery_rate(Self) -> Double
+
+pub struct TagLoss {
+  tag : String
+  asked : Int32
+  full : Int32
+  earned : Int32
+  lost : Int32
+  loss_rate : Double
+}
+
+pub struct TagNode {
+  tag : String
+  total : Int32
+  mastered : Int32
+  learning : Int32
+  wrong : Int32
+  fresh : Int32
+  avg_retrievability : Double
+  mastery : Double
+  links : Int32
+}
 
 // Type aliases
 
