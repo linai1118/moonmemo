@@ -20,6 +20,15 @@
 /// 掌握度定义（透明可解释）：
 /// `mastery = (已掌握卡数 + 0.5 * 学习中卡数) / 该知识点卡数`，未学卡片不贡献
 /// 分数；整体掌握度按各知识点卡数加权平均。
+///
+/// 联动收益定义（回应初审「联动只依据标签共现」）：
+/// 共现只用来定位「共享卡」——同一张卡同时挂在知识点 A、B 上时，
+/// 为补 A 而复习这张卡，必然同时复习了 B 的这张卡。若这张共享卡当前
+/// 得分 score（已掌握 1 / 学习中 0.5 / 未学 0），复习到已掌握后
+/// B 的掌握度增量恰为 `(1 - score) / B 的卡数`。`spillover` 即把 A 的
+/// 全部共享卡对全部邻居知识点的这一增量求和，单位是「掌握度百分点
+/// 合计」：它由共享卡的实际未掌握程度与邻居规模决定，共享卡都已掌握
+/// 时为 0，与单纯数共现标签个数不同。
 
 ///|
 /// 一个知识点（标签）节点。
@@ -33,6 +42,10 @@ pub struct TagNode {
   avg_retrievability : Double
   mastery : Double
   links : Int32
+  /// 与其他知识点共享的未完全掌握卡数（联动收益的来源卡）。
+  shared_weak_cards : Int32
+  /// 补该知识点预计带动邻居知识点掌握度提升的合计（0-1 量纲求和）。
+  spillover : Double
 }
 
 ///|
@@ -64,6 +77,10 @@ pub struct KnowledgeMap {
 pub struct Recommendation {
   tag : String
   value : Double
+  /// 直接收益：本知识点缺口 x 覆盖权重。
+  direct_gain : Double
+  /// 联动收益：共享卡复习带动邻居掌握度的预计提升合计。
+  spillover_gain : Double
   reason : String
 }
 
@@ -140,6 +157,8 @@ fn km_copy_nodes(nodes : Array[TagNode]) -> Array[TagNode] {
       avg_retrievability: n.avg_retrievability,
       mastery: n.mastery,
       links: n.links,
+      shared_weak_cards: n.shared_weak_cards,
+      spillover: n.spillover,
     })
   }
   copy
@@ -219,6 +238,38 @@ pub fn Deck::knowledge_map(self : Deck, today : Int32) -> KnowledgeMap {
     }
     links.push(partners.length())
   }
+  // 联动收益第二遍：共享卡得分差 / 邻居卡数，逐邻居求和
+  let spillovers : Array[Double] = []
+  let shared_weak : Array[Int32] = []
+  for acc in accs {
+    let mut spill = 0.0
+    let mut weak_shared = 0
+    for card in self.cards {
+      let keys = km_card_tags(card)
+      if km_str_pos(keys, acc.tag) >= 0 && keys.length() > 1 {
+        let score = if card.is_mastered() {
+          1.0
+        } else if card.last_review_day < 0 {
+          0.0
+        } else {
+          0.5
+        }
+        if score < 1.0 {
+          weak_shared = weak_shared + 1
+          for k in keys {
+            if k != acc.tag {
+              let j = km_acc_pos(accs, k)
+              if j >= 0 && accs[j].total > 0 {
+                spill = spill + (1.0 - score) / accs[j].total.to_double()
+              }
+            }
+          }
+        }
+      }
+    }
+    spillovers.push(spill)
+    shared_weak.push(weak_shared)
+  }
   let nodes : Array[TagNode] = []
   for i, acc in accs {
     let weighted = acc.mastered.to_double() + 0.5 * acc.learning.to_double()
@@ -242,6 +293,8 @@ pub fn Deck::knowledge_map(self : Deck, today : Int32) -> KnowledgeMap {
       avg_retrievability: avg_r,
       mastery,
       links: links[i],
+      shared_weak_cards: shared_weak[i],
+      spillover: spillovers[i],
     })
   }
   {
@@ -305,12 +358,11 @@ pub fn KnowledgeMap::weakest(
 ///|
 /// 关联推荐：算「先补哪个最划算」并给出理由。
 ///
-/// 收益模型（三项相乘，透明可解释）：
-/// - 缺口 `1 - mastery`：越薄弱收益越大；
-/// - 覆盖 `0.6 + 0.4 * (该知识点卡数 / 最大卡数)`：卡多的知识点影响面更大，
-///   保底 0.6 避免只按卡数把小的知识点一票否决；
-/// - 联动 `1 + 0.6 * (关联知识点数 / (知识点总数 - 1))`：与共现知识点越多，
-///   补完越能带动别的知识点（同一张卡同时挂在两个标签上即构成共现）。
+/// 收益模型（直接收益 + 联动收益，均为掌握度量纲，可相加对账）：
+/// - 直接收益 `(1 - mastery) * (0.6 + 0.4 * 卡数/最大卡数)`：补本知识点
+///   本身的缺口，卡多者权重略高，保底 0.6 避免小知识点被一票否决；
+/// - 联动收益 `spillover`：共享未掌握卡复习后邻居掌握度的预计提升合计
+///   （定义见文件头），不是共现标签个数——共享卡已掌握则联动收益为 0。
 pub fn KnowledgeMap::recommend(
   self : KnowledgeMap,
   limit : Int32,
@@ -325,29 +377,28 @@ pub fn KnowledgeMap::recommend(
       max_total = n.total
     }
   }
-  let denom = (self.nodes.length() - 1).to_double()
   let recs : Array[Recommendation] = []
   for n in self.nodes {
     let share = n.total.to_double() / max_total.to_double()
-    let connectivity = if denom <= 0.0 {
-      0.0
-    } else {
-      n.links.to_double() / denom
-    }
     let coverage = 0.6 + 0.4 * share
-    let hub = 1.0 + 0.6 * connectivity
-    let value = (1.0 - n.mastery) * coverage * hub
+    let direct_gain = (1.0 - n.mastery) * coverage
+    let spillover_gain = n.spillover
+    let value = direct_gain + spillover_gain
     let reason = "掌握度 " +
       km_pct(n.mastery) +
       "，" +
       n.total.to_string() +
       " 张卡（缺口 " +
       km_pct(1.0 - n.mastery) +
-      "），联动 " +
+      "），与 " +
       n.links.to_string() +
-      " 个知识点，平均记得概率 " +
+      " 个知识点共享 " +
+      n.shared_weak_cards.to_string() +
+      " 张未掌握卡，补它预计带动邻居掌握度合计 +" +
+      km_pct(spillover_gain) +
+      "，平均记得概率 " +
       km_pct(n.avg_retrievability)
-    recs.push({ tag: n.tag, value, reason, })
+    recs.push({ tag: n.tag, value, direct_gain, spillover_gain, reason, })
   }
   let sorted = recs
   sorted.sort_by((a, b) => {
