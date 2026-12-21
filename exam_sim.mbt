@@ -23,9 +23,9 @@
 /// - `ExamSession::finish` 会调用 sm2.mbt 的 `Card::review`，把得分率低于 60%
 ///   的题目（含超时未答题）打进错题本。Card 是引用语义，所以交卷后卡组状态
 ///   立即进入抢救队列，与错题本 / 抽卡 / 学习分析自动打通；
-/// - `ExamResult::remedial_plan` 的单卡复习量模型与 exam.mbt 的
-///   `Deck::exam_plan` 保持一致（未掌握约 2 次、错题 +1、未学过 +1），
-///   并复用 exam.mbt 里已有的包内函数 `ceil_div`。
+/// - `ExamResult::remedial_plan` 的单卡复习量由 exam.mbt 的
+///   `reviews_to_mastery` 逐卡模拟 FSRS 排期得出，与 `Deck::exam_plan`
+///   同源（同一调度器、同一掌握口径），不再用经验系数。
 
 ///|
 /// 单条组卷规则：某个标签（知识点）出几题、每题几分。
@@ -522,11 +522,12 @@ pub fn ExamSession::finish(self : ExamSession, today : Int32) -> ExamResult {
     }
     let rate = if q_full <= 0 { 0 } else { q_earned * 100 / q_full }
     if rate < 60 {
-      // 复习量需求在改状态之前算：未掌握约 2 次，错题 +1，未学过 +1
-      let wrong_extra = if card.is_wrong() { 1 } else { 0 }
-      let fresh_extra = if card.last_review_day < 0 { 1 } else { 0 }
+      // 复习量需求在改状态之前算：先在克隆上模拟本次失分（SM-2 记 1 分），
+      // 再按 FSRS 排期模拟到掌握标准所需的复习次数
+      let probe = exam_clone(card)
+      probe.review(1, today)
       weak.push(card)
-      weak_need.push(2 + wrong_extra + fresh_extra)
+      weak_need.push(reviews_to_mastery(probe, today))
     }
   }
   let losses : Array[TagLoss] = []
