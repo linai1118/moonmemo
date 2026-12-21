@@ -101,10 +101,12 @@ test "exam: quota feasibility and projection" {
   let deck = Deck::from_text(
     "Q: a\nA: 1\n---\nQ: b\nA: 2\n---\nQ: c\nA: 3\n---\nQ: d\nA: 4\n",
   )
-  // 4 张未学新卡：每张 2+1=3 次，共 12 次；6 天 => 每天 2 张
+  // 4 张未学新卡按 FSRS 排期逐日模拟：首学后间隔 4 天，6 天内每张
+  // 恰好复习 2 次，共 8 次；最小每日量 2 张（每天 1 张时有 1 张
+  // 考试日 R<0.9，见 alignment_wbtest 的一致性测试）
   let plan = deck.exam_plan(0, 6, 2)
   assert_eq(plan.days_left, 6)
-  assert_eq(plan.required_reviews, 12)
+  assert_eq(plan.required_reviews, 8)
   assert_eq(plan.daily_quota, 2)
   assert_true(plan.feasible)
   assert_eq(plan.projected_mastered, 4)
