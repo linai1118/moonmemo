@@ -14,6 +14,8 @@ pub fn parse_cards(String) -> Array[Card]
 
 pub fn retrievability(Double, Double) -> Double
 
+pub fn reviews_to_mastery(Card, Int32) -> Int32
+
 // Errors
 
 // Types and methods
@@ -99,6 +101,9 @@ pub struct ExamPlan {
   daily_quota : Int32
   feasible : Bool
   projected_mastered : Int32
+  projected_conservative : Int32
+  avg_retrievability_at_exam : Double
+  daily_schedule : Array[Int32]
 }
 pub fn ExamPlan::to_text(Self) -> String
 
@@ -198,6 +203,8 @@ pub fn QualityReport::worst(Self, Int32) -> Array[CardQuality]
 pub struct Recommendation {
   tag : String
   value : Double
+  direct_gain : Double
+  spillover_gain : Double
   reason : String
 }
 
@@ -247,6 +254,8 @@ pub struct TagNode {
   avg_retrievability : Double
   mastery : Double
   links : Int32
+  shared_weak_cards : Int32
+  spillover : Double
 }
 
 // Type aliases
