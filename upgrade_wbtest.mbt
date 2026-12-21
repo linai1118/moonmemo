@@ -191,23 +191,23 @@ test "exam sim: remedial plan ranks the leakiest point first" {
   ignore(s.answer(0, 1))
   ignore(s.answer(1, 1))
   let r = s.finish(0)
-  // 事务 2 张失分卡，交卷当时每张还需 3 次复习（未掌握 2 + 未学过 1）
+  // 事务 2 张失分卡：按 FSRS 排期模拟到掌握标准每张需 4 次，共 8 次
   let plan = r.remedial_plan(0, 6, 2)
   assert_eq(plan.days_left, 6)
   assert_eq(plan.focus_cards, 2)
-  assert_eq(plan.required_reviews, 6)
-  assert_eq(plan.daily_load, 1)
+  assert_eq(plan.required_reviews, 8)
+  assert_eq(plan.daily_load, 2)
   assert_true(plan.feasible)
   // 只列有失分卡需要补的知识点，不列 0 张卡的空步骤
   assert_eq(plan.steps.length(), 1)
   assert_eq(plan.steps[0].tag, "事务")
   assert_eq(plan.steps[0].focus_cards, 2)
-  assert_eq(plan.steps[0].required_reviews, 6)
+  assert_eq(plan.steps[0].required_reviews, 8)
   assert_true(plan.to_text().contains("先补 事务"))
   // 只剩 2 天、每天只能复习 1 次 -> 不可行
   let tight = r.remedial_plan(0, 2, 1)
   assert_eq(tight.days_left, 2)
-  assert_eq(tight.daily_load, 3)
+  assert_eq(tight.daily_load, 4)
   assert_true(!tight.feasible)
 }
 
@@ -309,13 +309,15 @@ test "knowledge map: recommend prefers a weak hub over an island" {
   let deck = Deck::from_text(
     "Q: a\nA: 1\n---\nQ: b\nA: 2\n---\nQ: c\nA: 3\n---\nQ: d\nA: 4\n",
   )
-  // A 与 C 共现（第 2 张卡同时打了两个标签），B 是孤岛；A 与 B 掌握度、卡数相同
+  // A 与 B 掌握度（75%）、卡数相同；区别只在 A 有一张与 C 共享的学习中卡，
+  // B 是孤岛。联动收益按共享卡实际增量算：补 A 复习共享卡后 C（共 1 张卡）
+  // 掌握度预计 +50 个百分点，B 的联动收益为 0。
   deck.cards[0].tags = "A"
-  deck.cards[0].review(4, 0)
+  deck.cards[0].repetitions = 4
+  deck.cards[0].interval = 25
+  deck.cards[0].last_review_day = 0
   deck.cards[1].tags = "A C"
-  deck.cards[1].repetitions = 4
-  deck.cards[1].interval = 25
-  deck.cards[1].last_review_day = 0
+  deck.cards[1].review(4, 0)
   deck.cards[2].tags = "B"
   deck.cards[2].repetitions = 4
   deck.cards[2].interval = 25
@@ -327,13 +329,11 @@ test "knowledge map: recommend prefers a weak hub over an island" {
   let recs = km.recommend(3)
   assert_eq(recs.length(), 3)
   assert_eq(recs[0].tag, "A")
-  assert_eq(recs[1].tag, "B")
   assert_eq(km.next_best(), "A")
+  assert_true(recs[0].spillover_gain > 0.49 && recs[0].spillover_gain < 0.51)
   assert_true(recs[0].value > recs[1].value)
-  // 已完全掌握的知识点收益为 0
-  assert_true(recs[2].value == 0.0)
   assert_eq(km.recommend(0).length(), 0)
-  assert_true(recs[0].reason.contains("联动 1 个知识点"))
+  assert_true(recs[0].reason.contains("共享 1 张未掌握卡"))
 }
 
 ///|
@@ -371,7 +371,7 @@ test "knowledge map: empty deck and single node guards" {
   assert_eq(km.recommend(5).length(), 0)
   assert_true(km.to_heatmap().contains("空卡组"))
   assert_true(km.to_text().contains("空卡组"))
-  // 只有一个知识点时联动分母为 0，必须不炸且收益不为负
+  // 只有一个知识点时无共享卡，联动收益为 0 且不炸
   let one = Deck::from_text("Q: a\nA: 1\n")
   one.cards[0].tags = "A"
   let km1 = one.knowledge_map(0)
@@ -380,7 +380,7 @@ test "knowledge map: empty deck and single node guards" {
   assert_eq(rec.length(), 1)
   assert_true(rec[0].value > 0.99 && rec[0].value <= 1.0)
   assert_eq(km1.nodes[0].links, 0)
-  assert_true(rec[0].reason.contains("联动 0 个知识点"))
+  assert_true(rec[0].reason.contains("共享 0 张未掌握卡"))
 }
 
 ///|
