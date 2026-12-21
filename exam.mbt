@@ -1,24 +1,41 @@
 ///|
 /// 考试冲刺计划：面向「期末考试日期已定」的复习场景。
 ///
-/// 纯调度引擎只回答「这张卡何时到期」；冲刺计划回答学生真正的问题：
-/// 「离考试还有 N 天，每天要复习多少张才来得及？按现在的速度考前能掌握多少？」
+/// 预测与排期同源（回应初审「考前掌握预测与项目自身的复习排期不一致」）：
+/// 本模块不再用「每张未掌握卡约需复习 2 次」这类与调度器脱节的经验系数。
+/// 它把卡组克隆一份，逐日按与真实复习完全相同的规则模拟到考试日：
+/// - 每天只复习已到期（due_day <= 当天，含未学新卡）的卡，超出每日上限时
+///   按「错题优先、可提取性 R 最低优先、到期最早优先」排队，未排上的顺延；
+/// - 每次模拟复习都调用与真实复习相同的 `Card::review_fsrs`
+///   （目标保持率 0.9），由 FSRS 公式更新稳定性/难度并算出下次到期日，
+///   因此模拟出的每日复习量就是调度器本身会产生的排期；
+/// - 考前掌握的判定与调度目标一致：考试日当天可提取性 R >= 0.9
+///   （即按目标保持率排期时到期日不早于考试日），不再另设一套口径。
 ///
-/// 估算模型（透明、可解释）：
-/// - 未掌握卡片每张约需再复习 2 次（一次学习/纠错 + 一次巩固）；
-/// - 错题额外 +1 次；未学新卡额外 +1 次（首次学习）；
-/// - 所需总复习量 / 剩余天数 = 每日配额（向上取整）；
-/// - 给定每日上限，推算考前可完成的复习量与预计掌握卡数。
+/// 假设（透明声明）：模拟复习的自评取 grade=4（Good，正常答对）；
+/// 同时给出 grade=3（Hard，答得勉强）的保守预测 `projected_conservative`，
+/// 两者之差即「答题质量假设」带来的不确定区间。真实自评低于假设时
+/// 实际掌握数会低于预测，这是模型边界，不是排期不一致。
 
 ///|
 pub struct ExamPlan {
   days_left : Int32
   total : Int32
   mastered : Int32
+  /// 不限每日量、纯按调度器到期节奏模拟到考试日所需的总复习次数。
   required_reviews : Int32
+  /// 达到不限量时同一考前掌握数所需的最小每日复习量（逐日模拟二分求得）。
   daily_quota : Int32
   feasible : Bool
+  /// 按每日上限排期模拟、grade=4 假设下，考试日 R >= 0.9 的卡数。
   projected_mastered : Int32
+  /// 同一排期、grade=3 保守假设下的考前掌握卡数。
+  projected_conservative : Int32
+  /// 考试日全卡组平均可提取性（grade=4 模拟）。
+  avg_retrievability_at_exam : Double
+  /// 每日上限排期下逐日的实际复习张数（长度 = days_left），
+  /// 其和即该排期总复习量；预测正是由这份排期模拟得出的。
+  daily_schedule : Array[Int32]
 }
 
 ///|
@@ -31,7 +48,121 @@ fn ceil_div(a : Int32, b : Int32) -> Int32 {
 }
 
 ///|
+/// 单卡还需几次复习才能达到掌握标准（repetitions >= 3 且间隔 >= 21 天，
+/// 与 Card::is_mastered 同一口径）：克隆卡片，按调度器到期节奏逐次
+/// 模拟 grade=4 的 FSRS 复习并计数，不用经验系数。
+pub fn reviews_to_mastery(card : Card, today : Int32) -> Int32 {
+  let c = exam_clone(card)
+  let mut day = if c.due_day > today { c.due_day } else { today }
+  let mut n = 0
+  while !c.is_mastered() && n < 20 {
+    c.review_fsrs(4, day, 0.9)
+    n = n + 1
+    day = c.due_day
+  }
+  n
+}
+
+///|
+fn exam_clone(card : Card) -> Card {
+  {
+    question: card.question,
+    answer: card.answer,
+    repetitions: card.repetitions,
+    interval: card.interval,
+    ease: card.ease,
+    due_day: card.due_day,
+    lapses: card.lapses,
+    last_grade: card.last_grade,
+    stability: card.stability,
+    difficulty: card.difficulty,
+    last_review_day: card.last_review_day,
+    tags: card.tags,
+  }
+}
+
+///|
+priv struct ExamSim {
+  projected : Int32
+  reviews : Int32
+  avg_r : Double
+  schedule : Array[Int32]
+}
+
+///|
+/// 逐日模拟：克隆卡组 -> 每天按到期与优先级复习至多 daily_limit 张
+/// （调用真实 FSRS 更新）-> 考试日按 R >= 0.9 统计掌握数。
+fn exam_simulate(
+  deck : Deck,
+  today : Int32,
+  exam_day : Int32,
+  daily_limit : Int32,
+  grade : Int32,
+) -> ExamSim {
+  let cards : Array[Card] = []
+  for c in deck.cards {
+    cards.push(exam_clone(c))
+  }
+  let schedule : Array[Int32] = []
+  let mut reviews = 0
+  let limit = if daily_limit < 0 { 0 } else { daily_limit }
+  for day in today..<exam_day {
+    let due : Array[Int32] = []
+    for i, c in cards {
+      if c.due_day <= day {
+        due.push(i)
+      }
+    }
+    due.sort_by((a, b) => {
+      let ca = cards[a]
+      let cb = cards[b]
+      if ca.is_wrong() != cb.is_wrong() {
+        if ca.is_wrong() {
+          -1
+        } else {
+          1
+        }
+      } else {
+        let ra = ca.retrievability(day)
+        let rb = cb.retrievability(day)
+        if ra != rb {
+          ra.compare(rb)
+        } else {
+          ca.due_day.compare(cb.due_day)
+        }
+      }
+    })
+    let mut done_today = 0
+    for i in due {
+      if done_today < limit {
+        cards[i].review_fsrs(grade, day, 0.9)
+        done_today = done_today + 1
+      }
+    }
+    reviews = reviews + done_today
+    schedule.push(done_today)
+  }
+  let mut projected = 0
+  let mut r_sum = 0.0
+  for c in cards {
+    let r = c.retrievability(exam_day)
+    r_sum = r_sum + r
+    if r >= 0.9 {
+      projected = projected + 1
+    }
+  }
+  let avg_r = if cards.length() == 0 {
+    0.0
+  } else {
+    r_sum / cards.length().to_double()
+  }
+  { projected, reviews, avg_r, schedule, }
+}
+
+///|
 /// 生成冲刺计划。`daily_limit` 为每天最多能复习的卡数。
+/// daily_quota 由逐日模拟求得：最小的每日量，使考前掌握数
+/// 与不限量模拟相同；feasible 即 daily_quota <= daily_limit。
 pub fn Deck::exam_plan(
   self : Deck,
   today : Int32,
@@ -40,50 +171,52 @@ pub fn Deck::exam_plan(
 ) -> ExamPlan {
   let days_left = if exam_day > today { exam_day - today } else { 0 }
   let mut mastered = 0
-  let mut required = 0
   for card in self.cards {
     if card.is_mastered() {
       mastered = mastered + 1
-    } else {
-      required = required + 2
-      if card.is_wrong() {
-        required = required + 1
-      }
-      if card.last_review_day < 0 {
-        required = required + 1
-      }
     }
   }
-  let quota = if days_left == 0 {
-    required
-  } else {
-    ceil_div(required, days_left)
+  let total = self.cards.length()
+  // 不限量基准：每日上限取总卡数，排期完全由调度器到期节奏决定
+  let full = exam_simulate(self, today, exam_day, total, 4)
+  // 二分最小每日量（projected 随每日量单调不减）
+  let mut lo = 0
+  let mut hi = total
+  while lo < hi {
+    let mid = (lo + hi) / 2
+    if exam_simulate(self, today, exam_day, mid, 4).projected >= full.projected {
+      hi = mid
+    } else {
+      lo = mid + 1
+    }
   }
-  let capacity = daily_limit * days_left
-  let done = if capacity < required { capacity } else { required }
-  let unmastered = self.cards.length() - mastered
-  // 完成比例映射到预计新掌握卡数（保守取整）
-  let newly = if required == 0 { 0 } else { unmastered * done / required }
+  let quota = lo
+  let planned = exam_simulate(self, today, exam_day, daily_limit, 4)
+  let conservative = exam_simulate(self, today, exam_day, daily_limit, 3)
   {
     days_left,
-    total: self.cards.length(),
+    total,
     mastered,
-    required_reviews: required,
+    required_reviews: full.reviews,
     daily_quota: quota,
     feasible: quota <= daily_limit,
-    projected_mastered: mastered + newly,
+    projected_mastered: planned.projected,
+    projected_conservative: conservative.projected,
+    avg_retrievability_at_exam: planned.avg_r,
+    daily_schedule: planned.schedule,
   }
 }
 
 ///|
 pub fn ExamPlan::to_text(self : ExamPlan) -> String {
+  let pct = (self.avg_retrievability_at_exam * 100.0 + 0.5).to_int()
   "距考试 " +
   self.days_left.to_string() +
   " 天，总卡 " +
   self.total.to_string() +
   "，已掌握 " +
   self.mastered.to_string() +
-  "，还需复习约 " +
+  "，按 FSRS 排期模拟还需复习约 " +
   self.required_reviews.to_string() +
   " 次，建议每天 " +
   self.daily_quota.to_string() +
@@ -95,5 +228,9 @@ pub fn ExamPlan::to_text(self : ExamPlan) -> String {
   }) +
   "，考前预计掌握 " +
   self.projected_mastered.to_string() +
-  " 张"
+  " 张（保守估计 " +
+  self.projected_conservative.to_string() +
+  " 张，考试日平均记得概率 " +
+  pct.to_string() +
+  "%）"
 }
