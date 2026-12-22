@@ -24,8 +24,14 @@ pub struct ExamPlan {
   mastered : Int32
   /// 不限每日量、纯按调度器到期节奏模拟到考试日所需的总复习次数。
   required_reviews : Int32
-  /// 达到不限量时同一考前掌握数所需的最小每日复习量（逐日模拟二分求得）。
+  /// 建议每日复习量。考前可全部达标（考试日 R >= 0.9 的卡数 = 总卡数）
+  /// 时，为达到该掌握数所需的最小每日量（逐日模拟二分求得），
+  /// 已达标、无需复习时才为 0；未达标时必 > 0：二分所需量超过每日
+  /// 上限则给出该所需量，所需量在上限内但不限量模拟仍达不到全部
+  /// 达标则给出上限量（不超过总卡数），用满上限争取最高掌握率。
   daily_quota : Int32
+  /// 按每日上限排期预计考前全部达标才为 true；未达标一律 false，
+  /// 不再出现「未达标却建议 0 张、还说来得及」。
   feasible : Bool
   /// 按每日上限排期模拟、grade=4 假设下，考试日 R >= 0.9 的卡数。
   projected_mastered : Int32
@@ -161,8 +167,11 @@ fn exam_simulate(
 
 ///|
 /// 生成冲刺计划。`daily_limit` 为每天最多能复习的卡数。
-/// daily_quota 由逐日模拟求得：最小的每日量，使考前掌握数
-/// 与不限量模拟相同；feasible 即 daily_quota <= daily_limit。
+/// 达标口径：考前预计掌握数（考试日 R >= 0.9）等于总卡数。
+/// 二分先求达到不限量掌握数的最小每日量；只有不限量能全部达标
+/// 且该量不超过每日上限时 feasible 才为 true。未达标时
+/// daily_quota 必 > 0（所需量或上限量，见 ExamPlan 字段说明），
+/// feasible 为 false，文案明说按上限仍不达标与预计掌握率。
 pub fn Deck::exam_plan(
   self : Deck,
   today : Int32,
@@ -190,16 +199,37 @@ pub fn Deck::exam_plan(
       lo = mid + 1
     }
   }
-  let quota = lo
+  let needed = lo
   let planned = exam_simulate(self, today, exam_day, daily_limit, 4)
   let conservative = exam_simulate(self, today, exam_day, daily_limit, 3)
+  // 达标 = 考前预计掌握数等于总卡数。二分目标只是「不限量能达到的
+  // 掌握数」：不限量也达不到全部达标时 needed 可能为 0（例如卡片
+  // 考试前未到期、模拟从不复习），旧版据此建议每天 0 张且
+  // feasible=true，是复审驳回的根因。未达标时建议量必 > 0。
+  let reachable = total == 0 || full.projected >= total
+  let quota = if total == 0 {
+    0
+  } else if reachable {
+    needed
+  } else if needed > daily_limit {
+    needed
+  } else {
+    // 所需量在上限内但仍达不到全部达标：建议用满上限（不超总卡数），
+    // 上限为 0 时至少建议 1 张并在文案中明说仍不达标
+    let cap = if daily_limit < total { daily_limit } else { total }
+    if cap < 1 {
+      1
+    } else {
+      cap
+    }
+  }
   {
     days_left,
     total,
     mastered,
     required_reviews: full.reviews,
     daily_quota: quota,
-    feasible: quota <= daily_limit,
+    feasible: reachable && needed <= daily_limit,
     projected_mastered: planned.projected,
     projected_conservative: conservative.projected,
     avg_retrievability_at_exam: planned.avg_r,
@@ -210,6 +240,22 @@ pub fn Deck::exam_plan(
 ///|
 pub fn ExamPlan::to_text(self : ExamPlan) -> String {
   let pct = (self.avg_retrievability_at_exam * 100.0 + 0.5).to_int()
+  let rate = if self.total == 0 {
+    100
+  } else {
+    (self.projected_mastered.to_double() * 100.0 / self.total.to_double() + 0.5).to_int()
+  }
+  // 只有考前预计全部达标才说「来得及」；已达标无需复习才建议 0 张；
+  // 未达标明说按每日上限仍不达标并给出预计掌握率。
+  let verdict = if self.total == 0 {
+    "无卡片，无需复习"
+  } else if self.feasible && self.daily_quota == 0 {
+    "已达考前掌握标准，无需额外复习"
+  } else if self.feasible {
+    "按上限来得及，预计考前全部达标"
+  } else {
+    "按每日上限仍不达标，需提前开始或提高每日上限"
+  }
   "距考试 " +
   self.days_left.to_string() +
   " 天，总卡 " +
@@ -221,14 +267,14 @@ pub fn ExamPlan::to_text(self : ExamPlan) -> String {
   " 次，建议每天 " +
   self.daily_quota.to_string() +
   " 张，" +
-  (if self.feasible {
-    "按上限来得及"
-  } else {
-    "超过每日上限，需提前或加量"
-  }) +
+  verdict +
   "，考前预计掌握 " +
   self.projected_mastered.to_string() +
-  " 张（保守估计 " +
+  "/" +
+  self.total.to_string() +
+  " 张（预计掌握率 " +
+  rate.to_string() +
+  "%，保守估计 " +
   self.projected_conservative.to_string() +
   " 张，考试日平均记得概率 " +
   pct.to_string() +
