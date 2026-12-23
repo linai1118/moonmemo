@@ -213,7 +213,10 @@ pub struct RemedialPlan {
   focus_cards : Int32
   required_reviews : Int32
   daily_load : Int32
+  peak_daily_load : Int32
   feasible : Bool
+  completable_cards : Int32
+  needed_daily_limit : Int32
   steps : Array[RemedialStep]
 }
 pub fn RemedialPlan::to_text(Self) -> String
