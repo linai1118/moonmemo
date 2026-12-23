@@ -179,6 +179,9 @@ pub fn Deck::exam_plan(
   daily_limit : Int32,
 ) -> ExamPlan {
   let days_left = if exam_day > today { exam_day - today } else { 0 }
+  // 考试日已过（exam_day < today）时按今天投影：否则模拟窗口为空、
+  // 可提取性按负 elapsed 算会恒为 1.0，未达标也会误判全部达标
+  let exam = if exam_day > today { exam_day } else { today }
   let mut mastered = 0
   for card in self.cards {
     if card.is_mastered() {
@@ -187,21 +190,21 @@ pub fn Deck::exam_plan(
   }
   let total = self.cards.length()
   // 不限量基准：每日上限取总卡数，排期完全由调度器到期节奏决定
-  let full = exam_simulate(self, today, exam_day, total, 4)
+  let full = exam_simulate(self, today, exam, total, 4)
   // 二分最小每日量（projected 随每日量单调不减）
   let mut lo = 0
   let mut hi = total
   while lo < hi {
     let mid = (lo + hi) / 2
-    if exam_simulate(self, today, exam_day, mid, 4).projected >= full.projected {
+    if exam_simulate(self, today, exam, mid, 4).projected >= full.projected {
       hi = mid
     } else {
       lo = mid + 1
     }
   }
   let needed = lo
-  let planned = exam_simulate(self, today, exam_day, daily_limit, 4)
-  let conservative = exam_simulate(self, today, exam_day, daily_limit, 3)
+  let planned = exam_simulate(self, today, exam, daily_limit, 4)
+  let conservative = exam_simulate(self, today, exam, daily_limit, 3)
   // 达标 = 考前预计掌握数等于总卡数。二分目标只是「不限量能达到的
   // 掌握数」：不限量也达不到全部达标时 needed 可能为 0（例如卡片
   // 考试前未到期、模拟从不复习），旧版据此建议每天 0 张且
@@ -229,7 +232,11 @@ pub fn Deck::exam_plan(
     mastered,
     required_reviews: full.reviews,
     daily_quota: quota,
-    feasible: reachable && needed <= daily_limit,
+    // feasible 以限量模拟的实际结果为准（planned 全部达标），
+    // 不只靠二分单调性推断；无需复习（needed=0）时上限为 0
+    // 或负数也不影响已达标结论
+    feasible: planned.projected >= total &&
+    (needed == 0 || needed <= daily_limit),
     projected_mastered: planned.projected,
     projected_conservative: conservative.projected,
     avg_retrievability_at_exam: planned.avg_r,
