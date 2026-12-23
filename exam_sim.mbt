@@ -686,17 +686,170 @@ pub struct RemedialStep {
 /// 考后补救复习计划：按失分知识点排定优先级，算到考试日前每天要刷多少次。
 pub struct RemedialPlan {
   days_left : Int32
+  /// 失分卡张数（多标签卡只计一次）。
   focus_cards : Int32
+  /// 不限每日量、纯按间隔排期模拟到考试日所需的总复习次数，
+  /// 含已掌握卡到期后的保持性复习；与可行性判定同源同模拟。
   required_reviews : Int32
+  /// 平均每天至少要复习的次数（总次数 / 剩余天数向上取整）。
+  /// 这只是平均量，不构成「来得及」的依据，见 `feasible`。
   daily_load : Int32
+  /// 不限量排期下考前窗口内单日复习次数的峰值（到期扎堆的那天要刷多少次）。
+  peak_daily_load : Int32
+  /// 是否来得及：逐卡逐日模拟核对后，全部失分卡都能在考试日之前
+  /// 按 FSRS 复习间隔排完到掌握标准、考试日可提取性 R >= 0.9，
+  /// 且每天复习量不超过每日上限时才为 true。平均每日次数不超
+  /// 上限但某次复习的到期日排到考试日之后，一律 false。
   feasible : Bool
+  /// 不限每日量、纯按复习间隔排期时，考前能排完的失分卡数。
+  /// 小于 `focus_cards` 说明卡在间隔本身，提高每日上限也排不完；
+  /// 等于 `focus_cards` 但 `feasible` 为 false 说明卡在每日上限。
+  completable_cards : Int32
+  /// 排完所需的最小每日上限（逐日模拟二分求得并实测验证）。
+  /// 间隔本身排不完时为 -1（提高上限无用）；无需复习时为 0。
+  needed_daily_limit : Int32
   steps : Array[RemedialStep]
 }
 
 ///|
-/// 生成考后补救计划。`daily_limit` 为每天最多能复习的次数；
-/// `exam_day <= today` 时按「今天就要考」处理，剩余天数取 1 天集中抢救。
+priv struct RemedialSim {
+  /// 考前排完的卡数：已掌握且考试日 R >= 0.9。
+  done : Int32
+  /// 模拟中实际发生的复习总次数（含保持性复习）。
+  reviews : Int32
+  /// 单日复习次数峰值。
+  peak : Int32
+}
+
+///|
+/// 逐日模拟补救排期：克隆失分卡，从今天模拟到考试日（不含考试日
+/// 当天，与 `Deck::exam_plan` 同口径）；每天只复习已到期的卡
+/// （未掌握优先、到期最早优先、可提取性 R 最低优先），至多
+/// `daily_limit` 次，每次调用与真实复习相同的 `Card::review_fsrs`
+/// （grade=4 正常答对、目标保持率 0.9），下次到期日由 FSRS 间隔
+/// 决定。已掌握卡到期后同样排保持性复习，不会「掌握了就永久
+/// 跳过、到考试日早已忘光还算排完」。
+/// 排完标准与冲刺计划同口径：`Card::is_mastered` 且考试日
+/// R >= 0.9。这样每张卡的每一次复习都落在它真实的到期日上：
+/// 间隔排到考试日之后的复习在模拟中根本不会发生，该卡也就
+/// 不会被计为排完。
+fn remedial_simulate(
+  cards : Array[Card],
+  today : Int32,
+  exam_day : Int32,
+  daily_limit : Int32,
+) -> RemedialSim {
+  let clones : Array[Card] = []
+  for c in cards {
+    clones.push(exam_clone(c))
+  }
+  let limit = if daily_limit < 0 { 0 } else { daily_limit }
+  // 考试日已过时按今天核对 R，避免负 elapsed 让 R 恒为 1.0
+  let exam = if exam_day > today { exam_day } else { today }
+  // 模拟窗口封顶 10 年：grade=4 排期下失分卡至多约半年即可掌握，
+  // 封顶只防考试日传了天文数字时空转，不影响可行性判定
+  //（封顶前排完必然在考试日前排完）。
+  let end = today + 3650
+  let mut reviews = 0
+  let mut peak = 0
+  // done 在考试日边界快照：模拟会越过考试日继续排到掌握，
+  // 以便 required_reviews 是排完所需的总次数而非考前窗口内
+  // 恰好发生的次数；但考后完成的复习不计入排完。
+  let mut done_at_exam = -1
+  for day in today..<end {
+    if day >= exam && done_at_exam < 0 {
+      let mut n = 0
+      for c in clones {
+        if c.is_mastered() && c.retrievability(exam) >= 0.9 {
+          n = n + 1
+        }
+      }
+      done_at_exam = n
+    }
+    // 全部已掌握且下次到期不早于考试日：无需再排，提前结束；
+    // 考试日之后全部掌握也结束（不再计考后保持性复习）
+    let mut settled = true
+    let mut all_mastered = true
+    for c in clones {
+      if !c.is_mastered() {
+        settled = false
+        all_mastered = false
+      } else if c.due_day < exam {
+        settled = false
+      }
+    }
+    if settled || (day >= exam && all_mastered) || limit == 0 {
+      break
+    }
+    let due : Array[Int32] = []
+    for i, c in clones {
+      if c.due_day <= day {
+        due.push(i)
+      }
+    }
+    due.sort_by((a, b) => {
+      let ca = clones[a]
+      let cb = clones[b]
+      if ca.is_mastered() != cb.is_mastered() {
+        if ca.is_mastered() {
+          1
+        } else {
+          -1
+        }
+      } else if ca.due_day != cb.due_day {
+        ca.due_day.compare(cb.due_day)
+      } else {
+        ca.retrievability(day).compare(cb.retrievability(day))
+      }
+    })
+    let mut done_today = 0
+    for i in due {
+      if done_today < limit {
+        clones[i].review_fsrs(4, day, 0.9)
+        done_today = done_today + 1
+      }
+    }
+    reviews = reviews + done_today
+    if day < exam && done_today > peak {
+      peak = done_today
+    }
+  }
+  let done = if done_at_exam >= 0 {
+    done_at_exam
+  } else {
+    // 模拟在考试日之前就已 settled（或上限为 0 未排任何复习）：
+    // 状态不再变化，直接按考试日核对
+    let mut n = 0
+    for c in clones {
+      if c.is_mastered() && c.retrievability(exam) >= 0.9 {
+        n = n + 1
+      }
+    }
+    n
+  }
+  { done, reviews, peak, }
+}
+
+///|
+/// 生成考后补救计划。`daily_limit` 为每天最多能复习的次数
+/// （<= 0 表示每天一次都复习不了，不再擅自按 1 次算）。
 /// 只处理本次真实丢分的知识点（`lost > 0`），顺序沿用归因排序。
+///
+/// 可行性判定（回应复审「只比较平均每日次数与上限、没有核对各次
+/// 复习的到期日期」）：不再用平均每日量判来得及。改为对全部失分卡
+/// 做逐日排期模拟（`remedial_simulate`）：每张卡的每一次复习都必须
+/// 落在它按 FSRS 间隔算出的到期日上、且在考试日之前完成到掌握
+/// 标准并保持考试日 R >= 0.9，同时每天复习量不超过
+/// `daily_limit`，全部满足才 `feasible=true`。只要任一卡的任一次
+/// 复习到期日晚于考试日（含考试就在今天、卡片尚未到期），或排队
+/// 后超限顺延导致排不完，一律判不来得及，并在文案中区分是卡在
+/// 间隔还是卡在每日上限（后者给出所需最小上限）。总复习次数与
+/// 各知识点次数都取自同一模拟（含保持性复习），按当前卡片状态
+/// 现算，计划晚几天再生成也不会用过期数字；多标签卡在各知识点
+/// 步骤里都会出现，但总量按卡去重。
+/// 假设声明：模拟复习自评取 grade=4（正常答对），与冲刺计划
+/// 同一假设；真实自评更低时间隔增长更慢，实际可能排不完，
+/// 这是模型边界，文案中明示。
 pub fn ExamResult::remedial_plan(
   self : ExamResult,
   today : Int32,
@@ -705,46 +858,67 @@ pub fn ExamResult::remedial_plan(
 ) -> RemedialPlan {
   let days_left = if exam_day > today { exam_day - today } else { 0 }
   let days = if days_left < 1 { 1 } else { days_left }
-  let limit = if daily_limit < 1 { 1 } else { daily_limit }
+  let limit = if daily_limit < 0 { 0 } else { daily_limit }
+  let focus = self.weak_cards.length()
+  // 不限量模拟只看间隔本身排不排得完，并给出总次数与单日峰值；
+  // 限量模拟再叠加每日上限。两者都逐卡核对到期日，
+  // 平均每日量只作展示、不作判定。
+  let full = remedial_simulate(self.weak_cards, today, exam_day, focus)
+  let planned = remedial_simulate(self.weak_cards, today, exam_day, limit)
   let steps : Array[RemedialStep] = []
-  let mut total_cards = 0
-  let mut total_reviews = 0
   for t in self.tag_losses {
     if t.lost > 0 {
-      let mut cards_n = 0
-      let mut need = 0
-      for i, card in self.weak_cards {
+      let subset : Array[Card] = []
+      for card in self.weak_cards {
         if matches_loss_tag(card, t.tag) {
-          cards_n = cards_n + 1
-          let extra = if i < self.weak_need.length() {
-            self.weak_need[i]
-          } else {
-            2
-          }
-          need = need + extra
+          subset.push(card)
         }
       }
-      let step_daily = ceil_div(need, days)
-      if cards_n > 0 {
+      if subset.length() > 0 {
+        let sub = remedial_simulate(subset, today, exam_day, subset.length())
         steps.push({
           tag: t.tag,
-          focus_cards: cards_n,
-          required_reviews: need,
-          daily_reviews: step_daily,
+          focus_cards: subset.length(),
+          required_reviews: sub.reviews,
+          daily_reviews: ceil_div(sub.reviews, days),
           loss_rate: t.loss_rate,
         })
       }
-      total_cards = total_cards + cards_n
-      total_reviews = total_reviews + need
     }
   }
-  let load = ceil_div(total_reviews, days)
+  // 所需最小每日上限：间隔排不完则 -1；排得完则二分求最小量
+  // 并逐个实测验证（不只靠单调性推断）
+  let needed = if full.done < focus {
+    -1
+  } else if full.reviews == 0 {
+    0
+  } else {
+    let mut lo = 0
+    let mut hi = focus
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      if remedial_simulate(self.weak_cards, today, exam_day, mid).done >= focus {
+        hi = mid
+      } else {
+        lo = mid + 1
+      }
+    }
+    let mut n = lo
+    while n < focus &&
+          remedial_simulate(self.weak_cards, today, exam_day, n).done < focus {
+      n = n + 1
+    }
+    n
+  }
   {
     days_left,
-    focus_cards: total_cards,
-    required_reviews: total_reviews,
-    daily_load: load,
-    feasible: load <= limit,
+    focus_cards: focus,
+    required_reviews: full.reviews,
+    daily_load: ceil_div(full.reviews, days),
+    peak_daily_load: full.peak,
+    feasible: planned.done >= focus,
+    completable_cards: full.done,
+    needed_daily_limit: needed,
     steps,
   }
 }
@@ -755,10 +929,21 @@ pub fn RemedialPlan::to_text(self : RemedialPlan) -> String {
   if self.steps.length() == 0 {
     return "本次模拟考没有需要补救的知识点。"
   }
+  // 文案与逐卡到期日核对结论一致：只有全部失分卡按间隔排完且
+  // 不超每日上限才说来得及；排不完时区分卡在间隔还是卡在上限，
+  // 不再出现平均每日量不超上限就说来得及。
   let verdict = if self.feasible {
-    "按每日上限来得及"
+    "逐卡核对复习到期日，考前按间隔排得完且不超每日上限，来得及（按每次正常答对模拟）"
+  } else if self.completable_cards < self.focus_cards {
+    "按复习间隔排不完：只有 " +
+    self.completable_cards.to_string() +
+    "/" +
+    self.focus_cards.to_string() +
+    " 张失分卡能在考前按间隔复习到掌握标准，其余卡的复习到期日排到了考试日之后，提高每日上限也来不及，需要提前开始或降低考前掌握目标"
   } else {
-    "超过每日上限，需要压缩题量或提前"
+    "逐卡到期日虽可在考前排完，但每天复习量超过每日上限，需要把每日上限提高到至少 " +
+    self.needed_daily_limit.to_string() +
+    " 次或提前开始"
   }
   let head = "考后补救：" +
     self.focus_cards.to_string() +
