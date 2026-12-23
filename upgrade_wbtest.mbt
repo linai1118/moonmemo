@@ -191,13 +191,17 @@ test "exam sim: remedial plan ranks the leakiest point first" {
   ignore(s.answer(0, 1))
   ignore(s.answer(1, 1))
   let r = s.finish(0)
-  // 事务 2 张失分卡：按 FSRS 排期模拟到掌握标准每张需 4 次，共 8 次
+  // 事务 2 张失分卡：按 FSRS 排期模拟到掌握标准每张需 4 次，共 8 次。
+  // 平均每天 2 次不超上限，但每张卡的 4 次复习按间隔排在第
+  // 1、5、28、137 天，6 天后考试根本排不完，必须判不来得及
+  // （复审驳回场景，详见 exam_regression_wbtest）
   let plan = r.remedial_plan(0, 6, 2)
   assert_eq(plan.days_left, 6)
   assert_eq(plan.focus_cards, 2)
   assert_eq(plan.required_reviews, 8)
   assert_eq(plan.daily_load, 2)
-  assert_true(plan.feasible)
+  assert_true(!plan.feasible)
+  assert_eq(plan.completable_cards, 0)
   // 只列有失分卡需要补的知识点，不列 0 张卡的空步骤
   assert_eq(plan.steps.length(), 1)
   assert_eq(plan.steps[0].tag, "事务")
