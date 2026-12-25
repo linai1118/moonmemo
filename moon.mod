@@ -19,7 +19,15 @@ repository = "https://github.com/linai1118/moonmemo"
 
 license = "Apache-2.0"
 
-keywords = [ "flashcard", "spaced-repetition", "fsrs", "sm2", "anki", "exam-review", "cli" ]
+keywords = [
+  "flashcard",
+  "spaced-repetition",
+  "fsrs",
+  "sm2",
+  "anki",
+  "exam-review",
+  "cli",
+]
 
 preferred_target = "wasm"
 
