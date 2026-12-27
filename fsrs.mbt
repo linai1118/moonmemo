@@ -74,13 +74,13 @@ pub fn fsrs_interval(stability : Double, retention : Double) -> Int32 {
 }
 
 ///|
+/// FSRS-4.5 初始难度 D0(G) = w4 - (G - 3) * w5，clamp 到 [1, 10]。
+/// 默认权重下 Good(G=3) 为 w4 = 5.1618；Again/Hard/Easy 分别为
+/// 7.6214 / 6.3916 / 3.9320。注意不要用 FSRS-5 的 exp 形式配 4.5 权重，
+/// 那会把 Good 初始难度算成负数并 clamp 为 1。
 fn fsrs_initial_difficulty(rating : Int32) -> Double {
   let w = fsrs_weights()
-  clamp_double(
-    w[4] - @math.exp(w[5] * (rating - 1).to_double()) + 1.0,
-    1.0,
-    10.0,
-  )
+  clamp_double(w[4] - (rating - 3).to_double() * w[5], 1.0, 10.0)
 }
 
 ///|
@@ -109,12 +109,13 @@ pub fn Card::review_fsrs(
       (today - self.last_review_day).to_double()
     }
     let r = retrievability(elapsed, self.stability)
-    // 难度更新（向初始 Good 难度均值回归）
-    let delta = -w[6] * (rating - 3).to_double()
-    let damped = self.difficulty + delta * (10.0 - self.difficulty) / 9.0
+    // FSRS-4.5 难度更新：D' = w7*D0(3) + (1-w7)*(D - w6*(G-3))。
+    // 均值回归目标是 D0(3)（FSRS-5 改为 D0(4)）；4.5 无 (10-D)/9
+    // 阻尼因子，该阻尼是 FSRS-5 的改动，不要混用。
     let mean_target = fsrs_initial_difficulty(3)
     self.difficulty = clamp_double(
-      w[7] * mean_target + (1.0 - w[7]) * damped,
+      w[7] * mean_target +
+      (1.0 - w[7]) * (self.difficulty - w[6] * (rating - 3).to_double()),
       1.0,
       10.0,
     )

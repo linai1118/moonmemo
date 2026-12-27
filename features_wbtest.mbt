@@ -22,6 +22,43 @@ test "fsrs: first review sets stability difficulty and due day" {
 }
 
 ///|
+test "fsrs: initial difficulty follows FSRS-4.5 D0(G)=w4-(G-3)*w5" {
+  // 回归：曾误用 FSRS-5 exp 公式配 4.5 权重，Good 初始难度 clamp 为 1。
+  // 默认权重 w4=5.1618, w5=1.2298，四档初始难度应为：
+  // Again 7.6214 / Hard 6.3916 / Good 5.1618 / Easy 3.9320。
+  let approx = fn(x : Double, y : Double) -> Bool {
+    x - y < 0.0001 && y - x < 0.0001
+  }
+  assert_true(approx(fsrs_initial_difficulty(1), 7.6214))
+  assert_true(approx(fsrs_initial_difficulty(2), 6.3916))
+  assert_true(approx(fsrs_initial_difficulty(3), 5.1618))
+  assert_true(approx(fsrs_initial_difficulty(4), 3.9320))
+  // 经真实首次复习入口同样成立（grade 4 -> Good）
+  let card = Card::new("q", "a")
+  card.review_fsrs(4, 0, 0.9)
+  assert_true(approx(card.difficulty, 5.1618))
+}
+
+///|
+test "fsrs: difficulty update follows FSRS-4.5 without damping" {
+  // 回归：4.5 难度更新 D' = w7*D0(3)+(1-w7)*(D-w6*(G-3))，
+  // 无 FSRS-5 的 (10-D)/9 阻尼，均值回归目标 D0(3)=5.1618。
+  // 从 Good 首次复习 D=5.1618 出发，第二次四档应为：
+  // Again 6.9012 / Hard 6.0315 / Good 5.1618 / Easy 4.2921。
+  let approx = fn(x : Double, y : Double) -> Bool {
+    x - y < 0.0001 && y - x < 0.0001
+  }
+  let grades = [0, 2, 4, 5]
+  let expected = [6.9012, 6.0315, 5.1618, 4.2921]
+  for i in 0..<4 {
+    let card = Card::new("q", "a")
+    card.review_fsrs(4, 0, 0.9)
+    card.review_fsrs(grades[i], card.due_day, 0.9)
+    assert_true(approx(card.difficulty, expected[i]))
+  }
+}
+
+///|
 test "fsrs: success grows stability, forgetting shrinks it" {
   let card = Card::new("q", "a")
   card.review_fsrs(4, 0, 0.9)
