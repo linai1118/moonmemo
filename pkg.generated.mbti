@@ -1,20 +1,64 @@
 // Generated file, DON'T EDIT IT
 package "linai1118/moonmemo"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
+pub fn current_streak(Array[Int32], Int32) -> Int32
+
+pub fn days_since_last_study(Array[Int32], Int32) -> Int32?
+
+pub fn days_to_retention(Double, Double) -> Double
+
+pub fn default_leech_threshold() -> Int32
+
+pub fn detect_import_format(String) -> String
+
+pub fn distribution_stats(Array[Double]) -> DistributionStats
+
+pub fn forgetting_curve(Double, Array[Double]) -> Array[CurvePoint]
+
+pub fn forgetting_curve_even(Double, Double, Int32) -> Array[CurvePoint]
+
 pub fn fsrs_interval(Double, Double) -> Int32
 
 pub fn fsrs_rating(Int32) -> Int32
 
 pub fn generate_cloze(String) -> Array[Card]
 
+pub fn longest_streak(Array[Int32]) -> Int32
+
+pub fn normalize_front_key(String) -> String
+
+pub fn normalize_study_days(Array[Int32]) -> Array[Int32]
+
+pub fn normalize_tag(String) -> String
+
 pub fn parse_anki_tsv(String) -> Array[Card]
 
+pub fn parse_any(String) -> Array[Card]
+
 pub fn parse_cards(String) -> Array[Card]
+
+pub fn parse_csv(String) -> Array[Card]
+
+pub fn parse_json_cards(String) -> Array[Card]
+
+pub fn parse_json_cards_strict(String) -> Array[Card]?
+
+pub fn retention_half_life(Double) -> Double
 
 pub fn retrievability(Double, Double) -> Double
 
 pub fn reviews_to_mastery(Card, Int32) -> Int32
+
+pub fn streak_report(Array[Int32], Int32) -> StreakReport
+
+pub fn study_consistency(Array[Int32], Int32, Int32) -> Double
+
+pub fn study_day_count(Array[Int32], Int32, Int32) -> Int32
 
 // Errors
 
@@ -33,14 +77,28 @@ pub struct Card {
   mut last_review_day : Int32
   mut tags : String
 }
+pub fn Card::add_tag(Self, String) -> Bool
+pub fn Card::clear_tags(Self) -> Unit
+pub fn Card::clone(Self) -> Self
+pub fn Card::days_until_retention(Self, Int32, Double) -> Double?
+pub fn Card::effective_stability(Self) -> Double
+pub fn Card::has_tag(Self, String) -> Bool
 pub fn Card::is_due(Self, Int32) -> Bool
+pub fn Card::is_leech(Self, Int32) -> Bool
 pub fn Card::is_mastered(Self) -> Bool
 pub fn Card::is_wrong(Self) -> Bool
+pub fn Card::leech_advice(Self, Int32) -> String
+pub fn Card::leech_score(Self, Int32) -> Double
+pub fn Card::leech_severity(Self, Int32) -> LeechSeverity
 pub fn Card::new(String, String) -> Self
+pub fn Card::optimal_review_day(Self, Double) -> Int32?
+pub fn Card::remove_tag(Self, String) -> Bool
 pub fn Card::retrievability(Self, Int32) -> Double
 pub fn Card::review(Self, Int32, Int32) -> Unit
 pub fn Card::review_fsrs(Self, Int32, Int32, Double) -> Unit
 pub fn Card::set_tags(Self, String) -> Unit
+pub fn Card::stage(Self) -> CardStage
+pub fn Card::tag_list(Self) -> Array[String]
 
 pub struct CardIssue {
   code : String
@@ -55,30 +113,117 @@ pub struct CardQuality {
   issues : Array[CardIssue]
 }
 
+#derive(Eq, @debug.Debug)
+pub enum CardStage {
+  StageNew
+  StageLearning
+  StageReviewing
+  StageMastered
+}
+pub fn CardStage::label(Self) -> String
+
+pub struct CurvePoint {
+  day : Double
+  retrievability : Double
+}
+
 pub struct Deck {
   cards : Array[Card]
 }
+pub fn Deck::active_days(Self) -> Array[Int32]
+pub fn Deck::add_card(Self, Card) -> Unit
+pub fn Deck::all_tags(Self) -> Array[String]
 pub fn Deck::at_risk(Self, Int32, Double) -> Array[Card]
+pub fn Deck::average_retention_curve(Self, Int32, Array[Int32]) -> Array[CurvePoint]
 pub fn Deck::build_paper(Self, PaperSpec, Int32, Int32) -> ExamPaper
+pub fn Deck::cards_crossing_retention(Self, Int32, Double, Double) -> Array[Card]
+pub fn Deck::cards_with_all_tags(Self, Array[String]) -> Array[Card]
+pub fn Deck::cards_with_any_tag(Self, Array[String]) -> Array[Card]
+pub fn Deck::cards_with_tag(Self, String) -> Array[Card]
+pub fn Deck::cloned(Self) -> Self
+pub fn Deck::current_streak(Self, Int32) -> Int32
+pub fn Deck::dedup(Self) -> Self
+pub fn Deck::difficulty_distribution(Self) -> DistributionStats
 pub fn Deck::draw(Self, Int32, Int32) -> Card?
 pub fn Deck::due_cards(Self, Int32) -> Array[Card]
+pub fn Deck::duplicates(Self) -> Array[Card]
 pub fn Deck::exam_plan(Self, Int32, Int32, Int32) -> ExamPlan
+pub fn Deck::expected_recall_count(Self, Int32) -> Double
 pub fn Deck::export_all(Self) -> String
 pub fn Deck::export_anki_tsv(Self) -> String
+pub fn Deck::export_csv(Self) -> String
+pub fn Deck::export_json(Self) -> String
 pub fn Deck::export_wrong(Self) -> String
+pub fn Deck::filter(Self, (Card) -> Bool) -> Self
+pub fn Deck::filter_by_tag(Self, String) -> Self
 pub fn Deck::forecast(Self, Int32, Int32) -> Array[Int32]
 pub fn Deck::forecast_total(Self, Int32, Int32) -> Int32
 pub fn Deck::from_anki_tsv(String) -> Self
+pub fn Deck::from_any(String) -> Self
+pub fn Deck::from_csv(String) -> Self
+pub fn Deck::from_json(String) -> Self
 pub fn Deck::from_notes(String) -> Self
 pub fn Deck::from_text(String) -> Self
+pub fn Deck::grade_distribution(Self) -> GradeDistribution
+pub fn Deck::health_report(Self, Int32) -> HealthReport
+pub fn Deck::interval_distribution(Self) -> DistributionStats
 pub fn Deck::knowledge_map(Self, Int32) -> KnowledgeMap
+pub fn Deck::leech_report(Self, Int32) -> LeechReport
+pub fn Deck::leech_watchlist(Self, Int32) -> Array[Card]
+pub fn Deck::leeches(Self, Int32) -> Array[Card]
 pub fn Deck::mastery_report(Self, Int32) -> MasteryReport
+pub fn Deck::median_retrievability(Self, Int32) -> Double
+pub fn Deck::merge(Self, Self) -> Self
+pub fn Deck::merge_dedup(Self, Self) -> Self
 pub fn Deck::needs_cleanup(Self) -> Bool
 pub fn Deck::new(Array[Card]) -> Self
 pub fn Deck::quality_report(Self) -> QualityReport
+pub fn Deck::remove_card_at(Self, Int32) -> Card?
+pub fn Deck::remove_tag_everywhere(Self, String) -> Int32
+pub fn Deck::rename_tag(Self, String, String) -> Int32
+pub fn Deck::retention_stats(Self, Int32) -> RetentionStats
+pub fn Deck::retrievability_distribution(Self, Int32) -> DistributionStats
+pub fn Deck::reversed(Self) -> Self
+pub fn Deck::sample(Self, Int32, Int32) -> Self
+pub fn Deck::search(Self, String) -> Array[Card]
+pub fn Deck::search_all(Self, Array[String]) -> Array[Card]
+pub fn Deck::shuffled(Self, Int32) -> Self
 pub fn Deck::size(Self) -> Int32
+pub fn Deck::slice(Self, Int32, Int32) -> Self
+pub fn Deck::sorted_by_due(Self) -> Self
+pub fn Deck::stability_distribution(Self) -> DistributionStats
+pub fn Deck::stage_distribution(Self) -> StageDistribution
 pub fn Deck::stats(Self, Int32) -> Stats
+pub fn Deck::tag_counts(Self) -> Array[TagCount]
+pub fn Deck::take(Self, Int32) -> Self
+pub fn Deck::untagged_cards(Self) -> Array[Card]
 pub fn Deck::wrong_cards(Self) -> Array[Card]
+
+pub struct DeckCollection {
+  entries : Array[NamedDeck]
+}
+pub fn DeckCollection::add(Self, String, Deck) -> Bool
+pub fn DeckCollection::get(Self, String) -> Deck?
+pub fn DeckCollection::merge_all(Self) -> Deck
+pub fn DeckCollection::merge_all_dedup(Self) -> Deck
+pub fn DeckCollection::names(Self) -> Array[String]
+pub fn DeckCollection::new() -> Self
+pub fn DeckCollection::remove(Self, String) -> Bool
+pub fn DeckCollection::rename(Self, String, String) -> Bool
+pub fn DeckCollection::search(Self, String) -> Array[Card]
+pub fn DeckCollection::size(Self) -> Int32
+pub fn DeckCollection::total_cards(Self) -> Int32
+
+pub struct DistributionStats {
+  count : Int32
+  mean : Double
+  median : Double
+  min : Double
+  max : Double
+  p25 : Double
+  p75 : Double
+}
+pub fn DistributionStats::iqr(Self) -> Double
 
 pub struct ExamPaper {
   questions : Array[Card]
@@ -145,6 +290,38 @@ pub fn ExamSession::time_left(Self) -> Int32
 pub fn ExamSession::total(Self) -> Int32
 pub fn ExamSession::unanswered(Self) -> Int32
 
+pub struct GradeDistribution {
+  total : Int32
+  unreviewed : Int32
+  grade0 : Int32
+  grade1 : Int32
+  grade2 : Int32
+  grade3 : Int32
+  grade4 : Int32
+  grade5 : Int32
+  reviewed : Int32
+  mean_grade : Double
+  pass_rate : Double
+  again_rate : Double
+  easy_rate : Double
+}
+pub fn GradeDistribution::count_of(Self, Int32) -> Int32
+pub fn GradeDistribution::share_of(Self, Int32) -> Double
+pub fn GradeDistribution::to_text(Self) -> String
+
+pub struct HealthReport {
+  total : Int32
+  new_cards : Int32
+  learning : Int32
+  reviewing : Int32
+  mastered : Int32
+  avg_retrievability : Double
+  health_score : Double
+  leech_count : Int32
+}
+pub fn HealthReport::grade(Self) -> String
+pub fn HealthReport::to_text(Self) -> String
+
 pub struct KnowledgeMap {
   nodes : Array[TagNode]
   total_cards : Int32
@@ -160,6 +337,25 @@ pub fn KnowledgeMap::to_heatmap(Self) -> String
 pub fn KnowledgeMap::to_text(Self) -> String
 pub fn KnowledgeMap::weakest(Self, Int32) -> Array[TagNode]
 
+pub struct LeechReport {
+  total : Int32
+  watch : Int32
+  confirmed : Int32
+  severe : Int32
+  leech_rate : Double
+  max_lapses : Int32
+}
+pub fn LeechReport::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub enum LeechSeverity {
+  LeechNone
+  LeechWatch
+  LeechConfirmed
+  LeechSevere
+}
+pub fn LeechSeverity::label(Self) -> String
+
 pub struct MasteryReport {
   total : Int32
   mastered : Int32
@@ -171,6 +367,11 @@ pub struct MasteryReport {
   due_next_30 : Int32
 }
 pub fn MasteryReport::to_text(Self) -> String
+
+pub struct NamedDeck {
+  mut name : String
+  deck : Deck
+}
 
 pub struct PaperRule {
   tag : String
@@ -229,6 +430,27 @@ pub struct RemedialStep {
   loss_rate : Double
 }
 
+pub struct RetentionStats {
+  reviewed : Int32
+  avg_retrievability : Double
+  median_retrievability : Double
+  below_90 : Int32
+  below_80 : Int32
+  below_70 : Int32
+}
+pub fn RetentionStats::below_90_rate(Self) -> Double
+pub fn RetentionStats::to_text(Self) -> String
+
+pub struct StageDistribution {
+  total : Int32
+  new_cards : Int32
+  learning : Int32
+  reviewing : Int32
+  mastered : Int32
+}
+pub fn StageDistribution::share(Self, CardStage) -> Double
+pub fn StageDistribution::to_text(Self) -> String
+
 pub struct Stats {
   total : Int32
   mastered : Int32
@@ -237,6 +459,20 @@ pub struct Stats {
   reviewed : Int32
 }
 pub fn Stats::mastery_rate(Self) -> Double
+
+pub struct StreakReport {
+  current : Int32
+  longest : Int32
+  total_days : Int32
+  last_study_day : Int32
+  consistency_30 : Double
+}
+pub fn StreakReport::to_text(Self) -> String
+
+pub struct TagCount {
+  tag : String
+  count : Int32
+}
 
 pub struct TagLoss {
   tag : String
