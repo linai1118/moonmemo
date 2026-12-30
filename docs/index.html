@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonMemo · 期末复习抽卡引擎 — 在线演示</title>
+<meta name="description" content="MoonMemo 是用 MoonBit 实现的间隔重复复习引擎：导入简答题、抽卡自评，SM-2 / FSRS 双算法自动排期。本页为可交互的静态演示。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand"><span class="moon" aria-hidden="true"></span>MoonMemo</div>
+    <nav class="top-links">
+      <a href="https://github.com/linai1118/moonmemo">GitHub 仓库</a>
+      <a href="https://mooncakes.io/docs/linai1118/moonmemo">mooncakes.io</a>
+      <a href="#import">导入自己的题</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>把一门课的简答题，变成每天抽的卡</h1>
+    <p class="lede">
+      MoonMemo 是用 <strong>MoonBit</strong> 实现的间隔重复复习引擎，面向大学生期末复习：
+      导入问答文本 → 抽卡自评 → <strong>SM-2 / FSRS</strong> 双算法自动排下一次复习日期，
+      答错的题自动进错题本。下面这副卡可以直接玩——翻面、打分，看算法把下一次复习排到几天后。
+    </p>
+    <p class="demo-note">
+      静态演示复刻：本页的调度计算由 JavaScript 按仓库 <code>fsrs.mbt</code> / <code>sm2.mbt</code>
+      的公式与权重逐行复刻，<strong>不是 MoonBit 编译产物</strong>；核心算法以 MoonBit 库为准。
+    </p>
+  </section>
+
+  <section class="layout">
+    <div class="stage panel">
+      <div class="stage-head">
+        <div class="deck-tabs" id="deckTabs" role="tablist" aria-label="选择卡组"></div>
+        <div class="day-box">
+          <span id="dayLabel">模拟第 0 天</span>
+          <button type="button" class="btn ghost small" id="nextDayBtn" title="推进模拟日期，影响可提取性 R 与下一次排期">+1 天</button>
+          <button type="button" class="btn ghost small" id="restartBtn">重新开始</button>
+        </div>
+      </div>
+
+      <div class="progress-row">
+        <div class="progress-track" role="progressbar" aria-label="本轮进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
+          <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <span class="progress-text" id="progressText">0 / 0</span>
+      </div>
+
+      <div class="card-scene" id="cardScene">
+        <div class="card-inner" id="cardInner">
+          <div class="card-face card-front">
+            <span class="card-tag" id="cardTag">卡组</span>
+            <p class="card-q" id="cardQuestion">加载中…</p>
+            <p class="card-hint">先在心里默答，再点卡片（或按空格）翻面</p>
+          </div>
+          <div class="card-face card-back">
+            <span class="card-tag">答案</span>
+            <p class="card-a" id="cardAnswer"></p>
+            <p class="card-hint">对照答案，给自己打 0–5 分</p>
+          </div>
+        </div>
+      </div>
+
+      <p class="rating-hint" id="ratingHint">翻面后才能打分；每个按钮下方是选它之后下一次复习的间隔预览。</p>
+      <div class="rating-grid" id="ratingGrid" aria-label="自评打分"></div>
+
+      <div class="result" id="resultBox" aria-live="polite" hidden></div>
+
+      <div class="stage-actions">
+        <button type="button" class="btn ghost" id="skipBtn">跳过这张</button>
+        <button type="button" class="btn ghost" id="wrongBtn" disabled>只练错题（0）</button>
+        <button type="button" class="btn primary" id="nextBtn" disabled>下一张 →</button>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <h2>调度算法</h2>
+        <div class="segmented" role="group" aria-label="选择算法">
+          <button type="button" class="seg active" data-algo="fsrs">FSRS-4.5</button>
+          <button type="button" class="seg" data-algo="sm2">SM-2</button>
+        </div>
+        <label class="retention" id="retentionRow">
+          <span>目标保持率 <strong id="retentionVal">90%</strong></span>
+          <input type="range" id="retentionRange" min="80" max="97" value="90" step="1">
+          <small>保持率越高，间隔越短、复习越勤。只影响之后的新排期。</small>
+        </label>
+        <dl class="kv">
+          <div><dt>当前卡稳定性 S</dt><dd id="curS">—</dd></div>
+          <div><dt>当前卡难度 D</dt><dd id="curD">—</dd></div>
+          <div><dt>现在记得的概率 R</dt><dd id="curR">—</dd></div>
+        </dl>
+        <figure class="curve-box">
+          <svg id="curveSvg" viewBox="0 0 320 150" role="img" aria-label="遗忘曲线：可提取性随天数衰减"></svg>
+          <figcaption id="curveCaption">遗忘曲线 R(t, S)：横轴天数，纵轴记得的概率；虚线为目标保持率，竖线为排定的复习日。</figcaption>
+        </figure>
+      </div>
+
+      <div class="panel">
+        <h2>本轮统计</h2>
+        <dl class="kv stats">
+          <div><dt>已完成</dt><dd id="statDone">0</dd></div>
+          <div><dt>错题（&lt;3 分）</dt><dd id="statWrong">0</dd></div>
+          <div><dt>队列剩余</dt><dd id="statQueue">0</dd></div>
+          <div><dt>平均下次间隔</dt><dd id="statAvg">—</dd></div>
+        </dl>
+        <p class="side-note">打分低于 3 分的卡会进错题本并在本轮稍后再出现；答对后移出。键盘：空格翻面，0–5 打分，Enter 下一张。</p>
+      </div>
+    </aside>
+  </section>
+
+  <section class="panel import-panel" id="import">
+    <h2>导入自己的题</h2>
+    <p>和 MoonMemo 库相同的问答格式：<code>Q:</code> / <code>问：</code> 提问，<code>A:</code> / <code>答：</code> 作答，
+       <code>---</code> 分隔；没有答案的卡会被丢弃。粘贴后点「生成卡组」，立刻用上面的演示抽卡。</p>
+    <textarea id="importText" rows="7" spellcheck="false" placeholder="Q: 什么是主键？&#10;A: 能唯一标识一条记录的属性。&#10;---&#10;问：事务的四个特性（ACID）是什么？&#10;答：原子性、一致性、隔离性、持久性。"></textarea>
+    <div class="import-actions">
+      <button type="button" class="btn primary" id="importBtn">生成卡组并开始</button>
+      <span class="import-msg" id="importMsg" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section class="features">
+    <h2>库里还有这些（演示页只展示抽卡与排期）</h2>
+    <div class="feature-grid">
+      <div class="feature"><h3>考试冲刺计划</h3><p>输入考试日期与每日上限，逐日按真实 FSRS 排期模拟到考试日，算出考前全部达标所需的最小每日量。</p></div>
+      <div class="feature"><h3>模拟考场</h3><p>按标签配比与目标难度组卷、限时作答、自动评分并按知识点归因失分，失分卡自动进错题本。</p></div>
+      <div class="feature"><h3>笔记填空卡</h3><p>Markdown 笔记中加粗的重点自动挖空生成卡片，一章笔记零手工变卡组。</p></div>
+      <div class="feature"><h3>Anki 互通</h3><p>Anki TSV 导入导出（含标签、多行与 HTML 剥离），已有卡组可迁入，也可迁回 Anki。</p></div>
+      <div class="feature"><h3>知识点图谱</h3><p>按标签聚合掌握度热力图，并按直接收益加联动收益推荐先补哪个知识点。</p></div>
+      <div class="feature"><h3>卡片质量体检</h3><p>查重复卡、答案泄漏进题干、超长、缺标签与难度失衡，逐卡给质量分与修改建议。</p></div>
+    </div>
+    <pre class="install"><code>moon add linai1118/moonmemo   # 作为库加入你的 MoonBit 项目
+moon run cmd/main              # 或克隆仓库跑命令行演示</code></pre>
+  </section>
+</main>
+
+<footer class="wrap footer">
+  <p>MoonMemo · Apache-2.0 · 核心算法以 MoonBit 库为准，本页为静态演示复刻（见上方说明）。
+     <a href="https://github.com/linai1118/moonmemo">源码仓库</a> ·
+     <a href="https://mooncakes.io/docs/linai1118/moonmemo">包注册表</a></p>
+</footer>
+
+<script src="fsrs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
