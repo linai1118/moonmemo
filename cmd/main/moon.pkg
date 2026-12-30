@@ -1,5 +1,6 @@
 import {
   "linai1118/moonmemo" @lib,
+  "moonbitlang/core/env",
 }
 
 pkgtype(kind: "executable")

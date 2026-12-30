@@ -1,7 +1,7 @@
 ///|
 /// MoonMemo 演示：导入数据库简答题，模拟抽卡复习与 SM-2 排期。
 /// 运行：moon run cmd/main
-fn main {
+fn demo() -> Unit {
   let text =
     #|Q: 什么是数据库？
     #|A: 数据库是长期存储在计算机内、有组织、可共享的大量数据的集合。

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 - 2026-12-31
+- 导入导出：CSV（RFC 4180 状态机）、JSON（递归下降解析、无损保存
+  SM-2/FSRS 状态、严格版区分损坏与空牌组）、格式自动识别
+  `detect_import_format` / `Deck::from_any`（含 Anki TSV 与问答文本）。
+- 标签与搜索：单卡标签增删、整副牌标签统计、按标签并集/交集过滤、
+  关键词搜索（多词 AND）、批量改名与清除。
+- 多牌组管理：`DeckCollection`、合并、按正面去重、子集/抽样/排序。
+- 复习智能：遗忘曲线采样与反解、最佳复习时机、期望记住张数、
+  Leech 顽固卡四级检测、牌组健康度评分与阶段分层、分布统计
+  （四分位）、学习 streak、评分分布与通过率。
+- 命令行：`cmd/main` 升级为子命令 CLI（demo/stats/health/retention/
+  leech/grades/tags/search/export/version/help）。
+- Web 演示：`docs/` 静态交互页（翻卡自评、FSRS/SM-2 间隔预览、
+  遗忘曲线、错题重练、自定义导入；静态复刻，算法以 MoonBit 库为准）。
+- 示例扩充至 7 个数据文件；README 功能矩阵与英文版 README.en.md。
+- 测试 63 -> 134，四目标（wasm/wasm-gc/js/native）全过。
+
 ## 0.1.1 - 2026-12-31
 - README 补安装说明、mooncakes.io 链接与项目结构表；「作为库使用」
   示例改为 `mbt check`，由 `moon test` 编译运行验证，不再是未校验片段。

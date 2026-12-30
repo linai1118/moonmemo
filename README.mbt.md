@@ -4,6 +4,8 @@
 
 - **包注册表**：[linai1118/moonmemo on mooncakes.io](https://mooncakes.io/docs/linai1118/moonmemo)
 - **源码仓库**：[github.com/linai1118/moonmemo](https://github.com/linai1118/moonmemo)
+- **在线演示**：[linai1118.github.io/moonmemo](https://linai1118.github.io/moonmemo/)（翻卡自评、FSRS/SM-2 间隔预览、遗忘曲线；静态演示复刻，核心算法以 MoonBit 库为准）
+- **English**：[README.en.md](README.en.md)
 
 MoonMemo 是一个用 [MoonBit](https://www.moonbitlang.cn) 实现的间隔重复复习引擎，
 面向大学生期末复习场景：把简答题整理成 txt / Markdown，导入后抽卡自评，
@@ -50,6 +52,42 @@ MoonMemo 是一个用 [MoonBit](https://www.moonbitlang.cn) 实现的间隔重�
 - **卡片质量体检**（`card_quality.mbt`）：查重复卡、答案泄漏进题干、题干/答案
   超长、缺标签、难度分布失衡，逐卡给质量分与修改建议
 
+- **CSV / JSON 互通**（`import_export.mbt`）：CSV 走 RFC 4180 状态机
+  （引号内逗号/换行/双写引号、CRLF、BOM、表头自动识别）；JSON 手写
+  递归下降解析器（全部转义含代理对、64 层嵌套上限），是唯一无损
+  保存 SM-2 + FSRS 全部复习状态的格式，严格版可区分文件损坏与空牌组；
+  `detect_import_format` / `Deck::from_any` 自动识别 JSON/CSV/Anki TSV/问答文本
+- **标签与搜索**（`tags.mbt`）：单卡标签增删、标签频次统计、按标签
+  并集/交集过滤、问题/答案/标签关键词搜索（多词 AND）、批量改名合并
+- **多牌组管理**（`deck_ops.mbt`）：`DeckCollection` 多牌组增删改名、
+  跨牌组搜索、合并与按正面去重（已学卡不被新导入同题覆盖）、
+  子集/无放回抽样/按到期排序
+- **遗忘曲线分析**（`retention.mbt`）：曲线采样、R 降到目标值的精确
+  天数反解、记忆半衰期、最佳复习时机、期望记住张数、即将跌破目标
+  的预警名单
+- **Leech 顽固卡检测**（`leech.mbt`）：四级分级（阈值默认 8，与 Anki
+  一致）、确诊/观察名单与分级处理建议
+- **牌组健康度**（`health.mbt` / `grades.mbt` / `streak.mbt`）：四阶段
+  分层、稳定性/难度/间隔/可提取性分布（四分位）、0–100 健康分与
+  A–E 等级、评分分布与通过率、学习连续天数
+- **命令行 CLI**：`moon run cmd/main -- help`，子命令
+  demo/stats/health/retention/leech/grades/tags/search/export/version
+- **Web 演示**（`docs/`）：静态交互页，翻卡自评、评分间隔预览、
+  FSRS/SM-2 切换、遗忘曲线、错题重练、粘贴导入自己的卡组
+
+## 功能矩阵
+
+| 能力 | MoonMemo |
+|---|---|
+| SM-2 + FSRS-4.5 双调度 | ✅ |
+| txt/Markdown 问答、填空卡生成 | ✅ |
+| CSV / JSON / Anki TSV 导入导出、格式自动识别 | ✅ |
+| 标签、搜索、多牌组、去重 | ✅ |
+| 抽卡、错题本、模拟考场、冲刺计划 | ✅ |
+| 遗忘曲线、Leech、健康度、streak、评分分布 | ✅ |
+| 知识点图谱、卡片质量体检 | ✅ |
+| CLI 子命令、Web 演示、134 个测试四目标 | ✅ |
+
 ## 导入格式
 
 ```text
@@ -67,7 +105,7 @@ A: 数据库是长期存储在计算机内、有组织、可共享的大量数�
 - `---` 分隔行和空行会被忽略
 - 只有问题没有答案的卡片会被丢弃
 
-示例数据见 [`examples/database.txt`](examples/database.txt)。
+示例数据见 [`examples/`](examples/)（7 个数据文件：问答 txt、英语词汇、填空笔记、Anki TSV、CSV、JSON、Web 演示卡组）。
 
 ## 安装
 
@@ -108,7 +146,7 @@ moon test
 遗忘重置、难度系数下限、抽卡可复现性、错题本进出与导出往返，
 以及 FSRS 稳定性增长/遗忘收缩、可提取性曲线、复习量预测、
 Anki TSV 往返、冲刺计划配额、填空卡生成，以及模拟考场组卷/限时/归因/补救、
-知识点图谱推荐与热力图、卡片体检九项检查（共 63 个测试，全部通过，含复审驳回的回归测试）。
+知识点图谱推荐与热力图、卡片体检九项检查（共 134 个测试，全部通过，含复审驳回的回归测试）。
 
 ## 作为库使用
 
@@ -167,9 +205,13 @@ SM-2/FSRS/Leitner 调度、复习日志重放、负载模拟）。MoonMemo 的�
 | `cloze.mbt` | Markdown 笔记自动生成填空卡 |
 | `anki.mbt` | Anki TSV 导入导出 |
 | `knowledge_map.mbt` / `card_quality.mbt` | 知识点掌握图谱、卡片质量体检 |
-| `cmd/main/` | 可运行演示（`moon run cmd/main`） |
+| `import_export.mbt` / `tags.mbt` / `deck_ops.mbt` | CSV/JSON 互通、标签搜索、多牌组管理 |
+| `retention.mbt` / `leech.mbt` / `health.mbt` | 遗忘曲线、顽固卡、健康度与分布 |
+| `grades.mbt` / `streak.mbt` | 评分分布、学习连续天数 |
+| `docs/` | Web 演示静态页（GitHub Pages） |
+| `cmd/main/` | CLI 与演示（`moon run cmd/main -- help`） |
 | `examples/` | 示例数据（问答 txt、填空笔记） |
-| `*_test.mbt` / `*_wbtest.mbt` | 黑盒与白盒测试（共 63 个） |
+| `*_test.mbt` / `*_wbtest.mbt` | 黑盒与白盒测试（共 134 个） |
 
 版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -192,6 +234,16 @@ R(t,S) = (1 + 19/81 · t/S)^(-1/2)，按目标保持率换算间隔。
 难度更新 D' = w7·D0(3) + (1-w7)·(D - w6·(G-3))，向 D0(Good) 均值回归
 （4.5 无 FSRS-5 的 (10-D)/9 阻尼）；冲刺/补救计划模拟调用同一
 `review_fsrs`，与真实复习同源。
+
+## 数据语义约定
+
+- 时间以整数「天」计（第 0 天为起始日），不涉及时区与日界换算；
+  导出文件中的 due_day / last_review_day 均为天序号。
+- 自评 0–5 分映射 FSRS 四档：0–2 为 Again/Hard 侧、3–5 为
+  Hard/Good/Easy 侧（见 `fsrs.mbt` 的 `fsrs_rating`），与 Anki 的
+  1–4 档不同，跨工具迁移时注意。
+- CSV/Anki TSV 只保存内容与标签；JSON 无损保存全部复习状态。
+- 健康度评分为启发式指数（公式公开于 `health.mbt`），非 FSRS 量。
 
 ## 许可证
 
