@@ -4,8 +4,6 @@
 - README 补安装说明、mooncakes.io 链接与项目结构表；「作为库使用」
   示例改为 `mbt check`，由 `moon test` 编译运行验证，不再是未校验片段。
 - 新增填空笔记示例 `examples/notes-cloze.md` 与示例说明。
-- CI 对齐参照项目：锁定 MoonBit setup action 版本，新增显式
-  `moon build` 步骤，release 测试覆盖全部目标。
 - 新增 `.moonignore`，发布包不再包含 Agent 说明与 git hooks。
 
 ## 0.1.0 - 2026-12-31
