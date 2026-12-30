@@ -66,6 +66,26 @@ A: 数据库是长期存储在计算机内、有组织、可共享的大量数�
 
 示例数据见 [`examples/database.txt`](examples/database.txt)。
 
+## 安装
+
+需要 MoonBit 工具链（moonc 不低于 1.0.0-rc3），安装见
+[MoonBit 官网](https://www.moonbitlang.cn/download/)。
+
+作为库加入你的 MoonBit 项目：
+
+```bash
+moon add linai1118/moonmemo
+```
+
+或克隆仓库直接运行演示与测试：
+
+```bash
+git clone https://github.com/linai1118/moonmemo
+cd moonmemo
+moon run cmd/main
+moon test
+```
+
 ## 运行演示
 
 ```bash
