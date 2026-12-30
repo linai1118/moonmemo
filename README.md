@@ -2,6 +2,9 @@
 
 [![check](https://github.com/linai1118/moonmemo/actions/workflows/stable_check.yml/badge.svg)](https://github.com/linai1118/moonmemo/actions/workflows/stable_check.yml)
 
+- **包注册表**：[linai1118/moonmemo on mooncakes.io](https://mooncakes.io/docs/linai1118/moonmemo)
+- **源码仓库**：[github.com/linai1118/moonmemo](https://github.com/linai1118/moonmemo)
+
 MoonMemo 是一个用 [MoonBit](https://www.moonbitlang.cn) 实现的间隔重复复习引擎，
 面向大学生期末复习场景：把简答题整理成 txt / Markdown，导入后抽卡自评，
 由 SM-2 / FSRS 双算法自动排下一次复习日期，答错的题自动进错题本，
@@ -105,18 +108,28 @@ moon test
 遗忘重置、难度系数下限、抽卡可复现性、错题本进出与导出往返，
 以及 FSRS 稳定性增长/遗忘收缩、可提取性曲线、复习量预测、
 Anki TSV 往返、冲刺计划配额、填空卡生成，以及模拟考场组卷/限时/归因/补救、
-知识点图谱推荐与热力图、卡片体检九项检查（共 62 个测试，全部通过，含复审驳回的回归测试）。
+知识点图谱推荐与热力图、卡片体检九项检查（共 63 个测试，全部通过，含复审驳回的回归测试）。
 
 ## 作为库使用
 
-```moonbit nocheck
-let deck = @moonmemo.Deck::from_text("Q: 什么是主键？\nA: 能唯一标识一条记录的属性。\n")
-match deck.draw(0, 42) {
-  Some(card) => card.review(4, 0) // 自评 4 分，今天是第 0 天
-  None => ()
+以下示例会被 `moon test` 编译并运行验证（`mbt check`）：
+
+```mbt check
+///|
+test "import, draw, review and stats" {
+  let deck = @moonmemo.Deck::from_text(
+    "Q: 什么是主键？\nA: 能唯一标识一条记录的属性。\n---\nQ: 什么是外键？\nA: 引用另一个关系主键的属性。\n",
+  )
+  inspect(deck.size(), content="2")
+  match deck.draw(0, 42) {
+    Some(card) => card.review(4, 0) // 自评 4 分，今天是第 0 天
+    None => fail("expected a due card")
+  }
+  let stats = deck.stats(0)
+  inspect(stats.total, content="2")
+  inspect(stats.reviewed, content="1")
+  inspect(deck.export_wrong(), content="")
 }
-let stats = deck.stats(0)
-let wrong_txt = deck.export_wrong()
 ```
 
 ## 与同类项目的区别
@@ -141,6 +154,24 @@ SM-2/FSRS/Leitner 调度、复习日志重放、负载模拟）。MoonMemo 的�
 
 即：recall 回答「调度算法如何计算」，MoonMemo 回答「学生如何把一门课
 的简答题变成卡组、每天复习多少、考前能否掌握」。两者互补而非重复。
+
+## 项目结构
+
+| 文件 | 职责 |
+|---|---|
+| `card.mbt` / `deck.mbt` | 卡片与卡组模型、抽卡、错题本 |
+| `parser.mbt` | txt / Markdown 问答导入解析 |
+| `sm2.mbt` / `fsrs.mbt` | SM-2 与 FSRS-4.5 双调度算法 |
+| `stats.mbt` / `analytics.mbt` | 卡组统计、复习量预测与掌握度报告 |
+| `exam.mbt` / `exam_sim.mbt` | 考试冲刺计划、模拟考场组卷与补救计划 |
+| `cloze.mbt` | Markdown 笔记自动生成填空卡 |
+| `anki.mbt` | Anki TSV 导入导出 |
+| `knowledge_map.mbt` / `card_quality.mbt` | 知识点掌握图谱、卡片质量体检 |
+| `cmd/main/` | 可运行演示（`moon run cmd/main`） |
+| `examples/` | 示例数据（问答 txt、填空笔记） |
+| `*_test.mbt` / `*_wbtest.mbt` | 黑盒与白盒测试（共 63 个） |
+
+版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 算法出处
 
