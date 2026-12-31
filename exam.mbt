@@ -281,7 +281,7 @@ pub fn ExamPlan::to_text(self : ExamPlan) -> String {
   self.total.to_string() +
   " 张（预计掌握率 " +
   rate.to_string() +
-  "%，保守估计 " +
+  "%，保守估计（每次都只打 Hard）" +
   self.projected_conservative.to_string() +
   " 张，考试日平均记得概率 " +
   pct.to_string() +
