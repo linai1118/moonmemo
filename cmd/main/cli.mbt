@@ -6,7 +6,9 @@
 /// `retention` 遗忘曲线与保持率统计、`leech` 顽固卡检测、
 /// `grades` 评分分布、`export <csv|json|anki|txt>` 导出、
 /// `search <关键词>` 搜索、`tags` 标签统计、`version` 版本、
-/// `help` / `--help` / `-h` 帮助。未知子命令打印帮助并说明。
+/// `help` / `--help` / `-h` 帮助。未知子命令、非法导出格式、
+/// search 缺参均以退出码 2 结束。各子命令作用于内置示例卡组，
+/// 暂不支持从文件/stdin 读取（限制见 README）。
 fn main {
   let args = @env.args()
   // args[0] 是程序名，子命令从 args[1] 开始；个别运行时不含程序名，
@@ -52,8 +54,26 @@ fn main {
     "search" =>
       if args.length() <= start + 1 {
         println("用法：moonmemo search <关键词>")
+        @env.exit(2)
       } else {
-        let hits = sample_deck().search(args[start + 1])
+        // 未加引号的多词关键词逐词搜索并去重（任一词命中即算）
+        let deck = sample_deck()
+        let hits : Array[@lib.Card] = []
+        let mut i = start + 1
+        while i < args.length() {
+          for card in deck.search(args[i]) {
+            let mut seen = false
+            for h in hits {
+              if h.question == card.question {
+                seen = true
+              }
+            }
+            if !seen {
+              hits.push(card)
+            }
+          }
+          i += 1
+        }
         println("命中 " + hits.length().to_string() + " 张：")
         for card in hits {
           println("- " + card.question)
@@ -71,15 +91,18 @@ fn main {
         "json" => println(deck.export_json())
         "anki" => println(deck.export_anki_tsv())
         "txt" => println(deck.export_all())
-        _ =>
+        _ => {
           println(
             "未知导出格式：" + format + "（可选 csv/json/anki/txt）",
           )
+          @env.exit(2)
+        }
       }
     }
     _ => {
       println("未知子命令：" + cmd)
       println(help_text())
+      @env.exit(2)
     }
   }
 }

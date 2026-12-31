@@ -63,15 +63,9 @@ fn qc_answer_limit() -> Int32 {
 }
 
 ///|
-/// 答案最短字数（单字答案如「一」不算过短）。
-fn qc_min_answer_bytes() -> Int32 {
-  1
-}
-
-///|
 /// 判定「答案要点泄漏」时，要点至少要有这么多字（3 个汉字）才算，
 /// 避免「的」「是」这类常见字造成误报。
-fn qc_token_min_bytes() -> Int32 {
+fn qc_token_min_chars() -> Int32 {
   3
 }
 
@@ -283,7 +277,7 @@ pub fn Deck::quality_report(self : Deck) -> QualityReport {
       let mut leaked = ""
       for t in qc_split_any(card.answer, seps) {
         let tk = qc_squeeze(t)
-        if tk.length() >= qc_token_min_bytes() {
+        if tk.length() >= qc_token_min_chars() {
           if q_plain != "" {
             if leaked == "" && q_plain.contains(tk) {
               leaked = tk
@@ -329,13 +323,6 @@ pub fn Deck::quality_report(self : Deck) -> QualityReport {
         penalty: 18,
       })
       overlong = overlong + 1
-    }
-    if a_key != "" && a_key.length() < qc_min_answer_bytes() {
-      issues.push({
-        code: "short_answer",
-        message: "答案过短，不构成有效回忆线索，建议补上完整表述",
-        penalty: 12,
-      })
     }
     let tags = qc_card_tags(card)
     if tags.length() == 0 {

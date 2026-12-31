@@ -8,8 +8,9 @@
 /// - `difficulty`（D）：卡片难度，1-10
 /// - 可提取性 R(t,S) = (1 + 19/81 * t/S)^(-1/2)，t 为距上次复习天数
 ///
-/// 自评 grade 0-5 映射到 FSRS 四档评分：
-/// 0-1 -> Again(1)，2-3 -> Hard(2)，4 -> Good(3)，5 -> Easy(4)。
+/// 自评 grade 0-5 映射到 FSRS 四档评分，与 SM-2「grade < 3 为遗忘」
+/// 同一口径：0-2 -> Again(1)，3 -> Hard(2)，4 -> Good(3)，5 -> Easy(4)。
+/// 即 1、2 分都算答错（计 lapse、进错题本），3 分勉强记住为 Hard。
 
 ///|
 fn fsrs_weights() -> Array[Double] {
@@ -34,9 +35,9 @@ fn clamp_double(x : Double, lo : Double, hi : Double) -> Double {
 /// grade 0-5 映射到 FSRS 评分 1-4。
 pub fn fsrs_rating(grade : Int32) -> Int32 {
   let g = if grade < 0 { 0 } else if grade > 5 { 5 } else { grade }
-  if g <= 1 {
+  if g <= 2 {
     1
-  } else if g <= 3 {
+  } else if g == 3 {
     2
   } else if g == 4 {
     3
@@ -101,6 +102,10 @@ pub fn Card::review_fsrs(
     self.difficulty = fsrs_initial_difficulty(rating)
     if rating == 1 {
       self.lapses = self.lapses + 1
+      self.repetitions = 0
+    } else {
+      // 首次成功复习也计一次连续答对，与 SM-2 口径一致
+      self.repetitions = self.repetitions + 1
     }
   } else {
     let elapsed = if self.last_review_day < 0 {

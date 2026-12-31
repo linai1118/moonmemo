@@ -278,6 +278,8 @@ pub struct ExamSession {
   mut cursor : Int32
   mut elapsed : Int32
   grades : Array[Int32]
+  mut finished : Bool
+  mut cached_result : ExamResult?
 }
 pub fn ExamSession::answer(Self, Int32, Int32) -> Bool
 pub fn ExamSession::answered(Self) -> Int32

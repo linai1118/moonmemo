@@ -191,27 +191,28 @@ test "exam sim: remedial plan ranks the leakiest point first" {
   ignore(s.answer(0, 1))
   ignore(s.answer(1, 1))
   let r = s.finish(0)
-  // 事务 2 张失分卡：按 FSRS 排期模拟到掌握标准每张需 4 次，共 8 次。
-  // 平均每天 2 次不超上限，但每张卡的 4 次复习按间隔排在第
-  // 1、5、20、69 天，6 天后考试根本排不完，必须判不来得及
+  // 事务 2 张失分卡：按 FSRS 排期模拟到掌握标准每张需 3 次，共 6 次
+  // （首次成功复习计入 repetitions 后，3 次即 reps=3 且间隔 49 天）。
+  // 平均每天 1 次不超上限，但每张卡的 3 次复习按间隔排在第
+  // 1、5、20 天，6 天后考试根本排不完，必须判不来得及
   // （复审驳回场景，详见 exam_regression_wbtest）
   let plan = r.remedial_plan(0, 6, 2)
   assert_eq(plan.days_left, 6)
   assert_eq(plan.focus_cards, 2)
-  assert_eq(plan.required_reviews, 8)
-  assert_eq(plan.daily_load, 2)
+  assert_eq(plan.required_reviews, 6)
+  assert_eq(plan.daily_load, 1)
   assert_true(!plan.feasible)
   assert_eq(plan.completable_cards, 0)
   // 只列有失分卡需要补的知识点，不列 0 张卡的空步骤
   assert_eq(plan.steps.length(), 1)
   assert_eq(plan.steps[0].tag, "事务")
   assert_eq(plan.steps[0].focus_cards, 2)
-  assert_eq(plan.steps[0].required_reviews, 8)
+  assert_eq(plan.steps[0].required_reviews, 6)
   assert_true(plan.to_text().contains("先补 事务"))
   // 只剩 2 天、每天只能复习 1 次 -> 不可行
   let tight = r.remedial_plan(0, 2, 1)
   assert_eq(tight.days_left, 2)
-  assert_eq(tight.daily_load, 4)
+  assert_eq(tight.daily_load, 3)
   assert_true(!tight.feasible)
 }
 

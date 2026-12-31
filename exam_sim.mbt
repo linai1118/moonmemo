@@ -191,7 +191,7 @@ fn pick_score(
 fn key_of(card : Card) -> String {
   let qlen = card.question.length().to_string()
   let alen = card.answer.length().to_string()
-  qlen + "|" + alen + "|" + card.question
+  qlen + "|" + alen + "|" + card.question + "|" + card.answer
 }
 
 ///|
@@ -349,6 +349,8 @@ pub fn ExamPaper::start(self : ExamPaper) -> ExamSession {
     cursor: 0,
     elapsed: 0,
     grades,
+    finished: false,
+    cached_result: None,
   }
 }
 
@@ -360,6 +362,8 @@ pub struct ExamSession {
   mut cursor : Int32
   mut elapsed : Int32
   grades : Array[Int32]
+  mut finished : Bool
+  mut cached_result : ExamResult?
 }
 
 ///|
@@ -485,6 +489,13 @@ pub struct ExamResult {
 /// 打进错题本（自评记 1 分，间隔重置为 1 天）。一份卷子只交一次：
 /// 重复交卷会重复计遗忘次数。
 pub fn ExamSession::finish(self : ExamSession, today : Int32) -> ExamResult {
+  // 防重复交卷：第二次调用直接返回首次结果，不重复计遗忘/打错题本
+  if self.finished {
+    match self.cached_result {
+      Some(r) => return r
+      None => ()
+    }
+  }
   let questions = self.paper.questions
   let scores = self.paper.scores
   let tags : Array[String] = []
@@ -500,7 +511,8 @@ pub fn ExamSession::finish(self : ExamSession, today : Int32) -> ExamResult {
     let q_full = if i < scores.length() { scores[i] } else { 1 }
     full = full + q_full
     let g = if i < self.grades.length() { self.grades[i] } else { -1 }
-    let q_earned = if g < 0 { 0 } else { q_full * g / 5 }
+    // 四舍五入，避免分值 1、评 4 分时整数截断得 0
+    let q_earned = if g < 0 { 0 } else { (q_full * g * 2 + 5) / 10 }
     if g >= 0 {
       answered_n = answered_n + 1
     }
@@ -562,7 +574,7 @@ pub fn ExamSession::finish(self : ExamSession, today : Int32) -> ExamResult {
   let dur = self.paper.duration_minutes
   let overtime = if self.elapsed > dur { self.elapsed - dur } else { 0 }
   let percent = if full == 0 { 0 } else { earned * 100 / full }
-  {
+  let result = {
     total_questions: questions.length(),
     answered: answered_n,
     unanswered: questions.length() - answered_n,
@@ -576,6 +588,9 @@ pub fn ExamSession::finish(self : ExamSession, today : Int32) -> ExamResult {
     weak_cards: weak,
     weak_need,
   }
+  self.finished = true
+  self.cached_result = Some(result)
+  result
 }
 
 ///|

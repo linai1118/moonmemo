@@ -112,9 +112,9 @@ fn remedial_fixture() -> ExamResult {
 ///|
 test "regression: remedial average within limit but intervals overrun exam" {
   let r = remedial_fixture()
-  // 平均每天 2 次恰等于上限，旧版判来得及；实际到期日排到第 69 天
+  // 平均每天 1 次不超上限，旧版判来得及；实际到期日排到第 20 天
   let plan = r.remedial_plan(0, 6, 2)
-  assert_eq(plan.daily_load, 2)
+  assert_eq(plan.daily_load, 1)
   assert_true(!plan.feasible)
   assert_eq(plan.completable_cards, 0)
   assert_true(plan.to_text().contains("按复习间隔排不完"))
@@ -123,14 +123,14 @@ test "regression: remedial average within limit but intervals overrun exam" {
   let rich = r.remedial_plan(0, 6, 99)
   assert_true(!rich.feasible)
   assert_eq(rich.completable_cards, 0)
-  // 考试前一天（第 69 天）完成最后一次复习才排得完
-  let just = r.remedial_plan(0, 70, 2)
+  // 考试前一天（第 20 天）完成最后一次复习才排得完
+  let just = r.remedial_plan(0, 21, 2)
   assert_eq(just.completable_cards, 2)
   assert_true(just.feasible)
   assert_true(just.to_text().contains("来得及"))
-  // 考试恰在最后一次复习当天（第 69 天）：复习须在考前完成，
+  // 考试恰在最后一次复习当天（第 20 天）：复习须在考前完成，
   // 当天来不及，判不来得及
-  let same_day = r.remedial_plan(0, 69, 99)
+  let same_day = r.remedial_plan(0, 20, 99)
   assert_true(!same_day.feasible)
   assert_eq(same_day.completable_cards, 0)
 }
@@ -138,9 +138,9 @@ test "regression: remedial average within limit but intervals overrun exam" {
 ///|
 test "regression: remedial blocked by daily limit not intervals" {
   let r = remedial_fixture()
-  // 不限量时两张卡第 69 天排完；每天只复习 1 次，第二张被
+  // 不限量时两张卡第 20 天排完；每天只复习 1 次，第二张被
   // 顺延到考试日之后，卡在上限而非间隔
-  let plan = r.remedial_plan(0, 70, 1)
+  let plan = r.remedial_plan(0, 21, 1)
   assert_eq(plan.completable_cards, 2)
   assert_true(!plan.feasible)
   assert_true(plan.to_text().contains("超过每日上限"))
@@ -237,7 +237,7 @@ test "regression: remedial needed limit quantified and peak reported" {
   let impossible = r.remedial_plan(0, 6, 99)
   assert_eq(impossible.needed_daily_limit, -1)
   // 卡在上限：所需最小上限恰为 2，文案给出该数字
-  let tight = r.remedial_plan(0, 70, 1)
+  let tight = r.remedial_plan(0, 21, 1)
   assert_eq(tight.needed_daily_limit, 2)
   assert_true(tight.to_text().contains("提高到至少 2 次"))
   // 两张卡同日到期扎堆：考前单日峰值 2 次

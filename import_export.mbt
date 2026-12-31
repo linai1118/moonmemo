@@ -541,6 +541,10 @@ fn ie_parse_string(p : IeParser) -> String {
         p.failed = true
         return ie_chars_to_string(out)
       }
+    } else if ch.to_int() < 32 {
+      // JSON 字符串内不允许未转义的控制字符（含裸换行）
+      p.failed = true
+      return ie_chars_to_string(out)
     } else {
       out.push(ch)
       p.pos = p.pos + 1
@@ -573,6 +577,11 @@ fn ie_parse_number(p : IeParser) -> Double {
     }
   }
   if int_digits == 0 {
+    p.failed = true
+    return 0.0
+  }
+  // 前导零非法：0 后面不能再跟数字（01 不是合法 JSON 数字）
+  if int_digits > 1 && value < @math.pow(10.0, (int_digits - 1).to_double()) {
     p.failed = true
     return 0.0
   }
@@ -980,6 +989,28 @@ pub fn Deck::from_json(text : String) -> Deck {
 }
 
 ///|
+/// 剥离 UTF-8 BOM（U+FEFF）：Windows 记事本/Excel 导出的文件常带 BOM，
+/// 不剥离会让 JSON 首字符判定失效、被误判成 CSV。
+fn ie_strip_bom(text : String) -> String {
+  let chars = ie_chars(text)
+  if chars.length() > 0 && chars[0] == '\u{feff}' {
+    let rest : Array[Char] = []
+    let mut i = 1
+    while i < chars.length() {
+      rest.push(chars[i])
+      i += 1
+    }
+    let mut out = ""
+    for ch in rest {
+      out = out + ch.to_string()
+    }
+    out
+  } else {
+    text
+  }
+}
+
+///|
 /// 识别导入文本的格式，返回 `"json"` / `"csv"` / `"anki-tsv"` /
 /// `"qa-text"` / `"unknown"` 之一。
 ///
@@ -988,6 +1019,7 @@ pub fn Deck::from_json(text : String) -> Deck {
 /// Q/A 标记为问答文本；首行含逗号为 CSV；其余再扫描全文找
 /// Q/A 标记与制表符；都找不到为 unknown。空文本为 unknown。
 pub fn detect_import_format(text : String) -> String {
+  let text = ie_strip_bom(text)
   let trimmed = text.trim().to_owned()
   if trimmed == "" {
     return "unknown"
@@ -1043,6 +1075,7 @@ pub fn detect_import_format(text : String) -> String {
 /// 按 `detect_import_format` 的识别结果解析任意格式文本为卡片数组。
 /// unknown 时返回空数组。
 pub fn parse_any(text : String) -> Array[Card] {
+  let text = ie_strip_bom(text)
   let format = detect_import_format(text)
   if format == "json" {
     parse_json_cards(text)

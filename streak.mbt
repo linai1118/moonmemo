@@ -175,7 +175,7 @@ pub fn streak_report(days : Array[Int32], today : Int32) -> StreakReport {
   }
   {
     current: current_streak(days, today),
-    longest: longest_streak(days),
+    longest: longest_streak(days.filter(fn(day) { day <= today })),
     total_days: total,
     last_study_day: last,
     consistency_30: study_consistency(days, today, 30),

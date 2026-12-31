@@ -33,8 +33,8 @@
   /* grade 0-5 映射到 FSRS 评分 1-4（对照 fsrs_rating） */
   function fsrsRating(grade) {
     var g = clampGrade(grade);
-    if (g <= 1) return 1; // Again
-    if (g <= 3) return 2; // Hard
+    if (g <= 2) return 1; // Again（<3 分算答错，与 SM-2 同口径）
+    if (g === 3) return 2; // Hard
     if (g === 4) return 3; // Good
     return 4; // Easy
   }
@@ -90,7 +90,7 @@
       // 首次复习：初始稳定性与难度
       s.stability = w[rating - 1];
       s.difficulty = fsrsInitialDifficulty(rating);
-      if (rating === 1) s.lapses += 1;
+      if (rating === 1) { s.lapses += 1; s.repetitions = 0; } else { s.repetitions += 1; }
     } else {
       var elapsed = s.lastReviewDay < 0 ? 0 : today - s.lastReviewDay;
       var r = retrievability(elapsed, s.stability);

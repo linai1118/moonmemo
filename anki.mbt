@@ -15,16 +15,29 @@ fn replace_all(s : String, from : String, to : String) -> String {
 
 ///|
 fn strip_html(s : String) -> String {
+  // 只剥离像标签的内容：'<' 后跟字母或 '/' 才算标签开头，
+  // 避免把 "WHERE a < b AND c > d" 这类正文尖括号误删。
+  let chars : Array[Char] = []
+  for ch in s {
+    chars.push(ch)
+  }
   let mut out = ""
   let mut in_tag = false
-  for ch in s {
-    if ch == '<' {
+  let mut i = 0
+  while i < chars.length() {
+    let ch = chars[i]
+    if in_tag {
+      if ch == '>' {
+        in_tag = false
+      }
+    } else if ch == '<' &&
+      i + 1 < chars.length() &&
+      (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '/') {
       in_tag = true
-    } else if ch == '>' {
-      in_tag = false
-    } else if !in_tag {
+    } else {
       out = out + ch.to_string()
     }
+    i += 1
   }
   out
 }

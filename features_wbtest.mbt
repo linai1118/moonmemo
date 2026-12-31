@@ -1,7 +1,8 @@
 ///|
 test "fsrs: rating mapping and retrievability curve" {
   assert_eq(fsrs_rating(0), 1)
-  assert_eq(fsrs_rating(2), 2)
+  assert_eq(fsrs_rating(2), 1)
+  assert_eq(fsrs_rating(3), 2)
   assert_eq(fsrs_rating(4), 3)
   assert_eq(fsrs_rating(5), 4)
   // t = S 时 R 约 0.9（FSRS 稳定性定义）
@@ -48,7 +49,7 @@ test "fsrs: difficulty update follows FSRS-4.5 without damping" {
   let approx = fn(x : Double, y : Double) -> Bool {
     x - y < 0.0001 && y - x < 0.0001
   }
-  let grades = [0, 2, 4, 5]
+  let grades = [0, 3, 4, 5]
   let expected = [6.9012, 6.0315, 5.1618, 4.2921]
   for i in 0..<4 {
     let card = Card::new("q", "a")
@@ -163,4 +164,58 @@ test "cloze: generate cards from markdown notes" {
   assert_eq(cards[1].answer, "唯一标识")
   let deck = Deck::from_notes(notes)
   assert_eq(deck.size(), 2)
+}
+
+///|
+test "regression: grade 2 is wrong under FSRS, first success counts reps" {
+  // 2 分与 SM-2 同口径算答错：Again、计 lapse、进错题本
+  let wrong = Card::new("q", "a")
+  wrong.review_fsrs(2, 0, 0.9)
+  assert_eq(wrong.lapses, 1)
+  assert_eq(wrong.repetitions, 0)
+  assert_true(wrong.is_wrong())
+  // 3 分为 Hard，算答对
+  let hard = Card::new("q", "a")
+  hard.review_fsrs(3, 0, 0.9)
+  assert_eq(hard.lapses, 0)
+  assert_eq(hard.repetitions, 1)
+  assert_true(!hard.is_wrong())
+  // 连评 3 次 4 分：reps=3 且间隔 >= 21，判已掌握
+  let card = Card::new("q", "a")
+  card.review_fsrs(4, 0, 0.9)
+  card.review_fsrs(4, card.due_day, 0.9)
+  card.review_fsrs(4, card.due_day, 0.9)
+  assert_eq(card.repetitions, 3)
+  assert_true(card.interval >= 21)
+  assert_true(card.is_mastered())
+}
+
+///|
+test "regression: BOM json, strict json, anki angle brackets, streak future" {
+  assert_eq(
+    detect_import_format("\u{feff}[{\"question\":\"q\",\"answer\":\"a\"}]"),
+    "json",
+  )
+  assert_eq(
+    parse_any("\u{feff}[{\"question\":\"q\",\"answer\":\"a\"}]").length(),
+    1,
+  )
+  // 字符串内裸换行与前导零数字应被严格解析拒绝
+  assert_true(
+    parse_json_cards_strict("[{\"question\":\"a\nb\",\"answer\":\"x\"}]")
+    is None,
+  )
+  assert_true(
+    parse_json_cards_strict(
+      "[{\"question\":\"q\",\"answer\":\"a\",\"interval\":01}]",
+    )
+    is None,
+  )
+  // Anki 导入不破坏正文尖括号
+  let deck = Deck::from_any("SQL\tWHERE a < b AND c > d\t数据库\n")
+  assert_eq(deck.cards[0].answer, "WHERE a < b AND c > d")
+  // streak 最长纪录不计未来日期
+  let report = streak_report([1, 2, 100, 101, 102, 103, 104], 5)
+  assert_eq(report.longest, 2)
+  assert_eq(report.total_days, 2)
 }

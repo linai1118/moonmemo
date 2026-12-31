@@ -76,7 +76,7 @@ test "import, draw, review and stats" {
 
 ## Tests
 
-134 tests, all passing on wasm / wasm-gc / js / native
+136 tests, all passing on wasm / wasm-gc / js / native
 (`moon test --target all`), covering parsers, both schedulers,
 import/export round-trips, exam simulation, insight analytics and
 regression cases.
