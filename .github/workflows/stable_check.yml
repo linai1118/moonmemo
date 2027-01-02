@@ -32,6 +32,9 @@ jobs:
       - name: Moon check
         run: moon check --deny-warn
 
+      - name: Moon build (all targets)
+        run: moon build --target all      
+
       - name: Moon fmt
         run: |
           moon fmt
